@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NYPD C-UAS — COP</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #121212;
+      --header: #161616;
+      --panel: #1e1e1e;
+      --line: #3d3d3d;
+      --ink: #e8e8e8;
+      --mute: #8c8c8c;
+      --yellow: #FFD000;
+      --green: #00AA00;
+      --blue: #0066FF;
+      --red: #FF0000;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; overflow: hidden; margin: 0;
+      background: var(--bg); color: var(--ink);
+      font: 12px/1.4 Inter, "Helvetica Neue", Helvetica, Arial, sans-serif; }
+    .shell { display: flex; flex-direction: column; height: 100dvh; }
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      height: 44px; padding: 0 12px; flex-shrink: 0;
+      background: var(--header); border-bottom: 1px solid var(--line);
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .mark {
+      width: 18px; height: 18px; background: var(--yellow);
+      transform: rotate(45deg); border: 1px solid #fff8;
+    }
+    h1 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .04em; }
+    #banner { color: var(--yellow); font-size: 11px; }
+    .hdr-right { display: flex; align-items: center; gap: 8px; color: var(--mute); font-size: 11px; }
+    #live-btn {
+      height: 28px; min-width: 52px; padding: 0 10px; border-radius: 2px;
+      border: 1px solid var(--line); background: var(--panel); color: #a0a0a0; font: 11px/1 inherit;
+    }
+    #live-btn.live-on { color: var(--green); border-color: #00AA0066; }
+    #clock { font-variant-numeric: tabular-nums; }
+    .body { display: flex; min-height: 0; flex: 1; }
+    nav.rail {
+      width: 48px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center;
+      gap: 2px; padding: 8px 0; background: var(--header); border-right: 1px solid var(--line);
+    }
+    nav.rail button {
+      width: 40px; height: 40px; border: 0; border-radius: 4px; background: transparent;
+      color: var(--mute); cursor: pointer;
+    }
+    nav.rail button.active, nav.rail button:hover { background: #2a2a2a; color: var(--ink); }
+    aside.tracks, aside.mission {
+      display: flex; flex-direction: column; background: var(--panel);
+      min-height: 0;
+    }
+    aside.tracks { width: 280px; border-right: 1px solid var(--line); }
+    aside.mission { width: 300px; border-left: 1px solid var(--line); }
+    .pane-h {
+      padding: 12px; border-bottom: 1px solid var(--line);
+    }
+    .pane-h p { margin: 0; }
+    .row-between { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .title { font-size: 12px; font-weight: 600; }
+    .mute, .lattice-label { color: var(--mute); font-size: 11px; }
+    .lattice-label { font-weight: 500; letter-spacing: .08em; text-transform: uppercase; }
+    .lattice-value { font-size: 13px; font-variant-numeric: tabular-nums; }
+    .search {
+      margin-top: 8px; display: flex; align-items: center; gap: 8px;
+      border: 1px solid var(--line); background: #161616; border-radius: 2px; padding: 6px 8px;
+    }
+    .search input, .search select {
+      width: 100%; background: transparent; border: 0; color: var(--ink); outline: none; font: inherit;
+    }
+    .scroll { flex: 1; overflow: auto; padding: 8px; }
+    .group { border: 1px solid var(--line); border-radius: 2px; margin-bottom: 6px; }
+    .group-h {
+      display: flex; align-items: center; gap: 8px; padding: 8px;
+      color: var(--ink); width: 100%; background: transparent; border: 0; text-align: left; cursor: pointer;
+    }
+    .ico {
+      width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;
+      border-radius: 3px; flex-shrink: 0; font-size: 11px;
+    }
+    .ico.eagle { background: #00AA0022; color: var(--green); }
+    .ico.scout { background: #0066FF22; color: var(--blue); }
+    .ico.radar { background: #FFD00022; color: var(--yellow); }
+    .count {
+      margin-left: auto; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 2px;
+    }
+    .unit-row {
+      display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto;
+      gap: 0 8px; width: 100%; text-align: left; background: transparent; color: inherit;
+      border: 0; border-top: 1px solid var(--line); padding: 8px 8px 8px 32px; cursor: pointer;
+    }
+    .unit-row.selected { background: #2a2a2a; }
+    .unit-row.hooked { box-shadow: inset 2px 0 0 var(--yellow); }
+    .unit-row .call { font-weight: 500; font-size: 12px; }
+    .unit-row .st { font-size: 10px; color: var(--mute); }
+    .unit-row .st.scout { color: var(--blue); }
+    .unit-row .st.hot { color: var(--red); }
+    .unit-row .sub { grid-column: 1 / -1; font-size: 10px; }
+    .asset-card { border-top: 1px solid var(--line); padding: 10px 12px; flex-shrink: 0; }
+    .asset-card .kv { margin-top: 6px; gap: 6px 12px; }
+    .chip {
+      font-size: 10px; padding: 2px 6px; border-radius: 2px;
+      color: var(--green); background: #00AA0022;
+    }
+    .kv { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; margin-top: 10px; }
+    .map-wrap { position: relative; flex: 1; min-width: 0; min-height: 0; background: #121212; }
+    #cop-map, .leaflet-container { width: 100%; height: 100%; background: #121212; }
+    .cop-marker { background: transparent !important; border: none !important; }
+    .map-hud {
+      pointer-events: none; position: absolute; z-index: 500;
+    }
+    .map-hud.top { inset: 12px 12px auto 12px; display: flex; justify-content: space-between; }
+    .map-hud.bl { left: 12px; bottom: 12px; }
+    .map-hud.br { right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 4px; pointer-events: auto; }
+    .hud-card {
+      background: #1e1e1ef2; border: 1px solid var(--line); padding: 8px 10px; color: #c0c0c0;
+    }
+    .hud-card .big { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink); }
+    .zoom-btn {
+      width: 32px; height: 32px; border: 1px solid var(--line); background: #1e1e1ef2;
+      color: #c0c0c0; cursor: pointer;
+    }
+    .footer-lla {
+      pointer-events: none; position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
+      z-index: 500; background: #1e1e1ef2; border: 1px solid var(--line);
+      padding: 6px 10px; font-variant-numeric: tabular-nums; font-size: 12px; white-space: nowrap;
+    }
+    .mission-scroll { flex: 1; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+    .box { border: 1px solid var(--line); background: #161616; padding: 12px; }
+    .hot { color: var(--red); font-weight: 500; }
+    .ok { color: var(--green); }
+    .mode { font-size: 18px; font-weight: 700; letter-spacing: .06em; }
+    .mode.abort, .mode.rtb { color: var(--red); }
+    .mode.terminal, .mode.engage_window { color: var(--green); }
+    .bar { height: 8px; background: #161616; border: 1px solid var(--line); overflow: hidden; margin: 6px 0; }
+    #lockbar { height: 100%; width: 0; background: linear-gradient(90deg, var(--yellow), var(--green)); }
+    canvas#pip { width: 100%; height: 96px; background: #03080c; display: block; }
+    #seeker-img { width: 100%; max-height: 96px; object-fit: contain; display: none; background: #000; }
+    .hitl button, .btns button {
+      width: 100%; margin: 0 0 6px; padding: 10px; border-radius: 2px; border: 0;
+      font-weight: 700; letter-spacing: .06em; cursor: pointer; color: #fff;
+    }
+    #btn-designate { background: #3d3d3d; }
+    #btn-arm { background: var(--yellow); color: #121212; }
+    #btnFire { background: var(--red); }
+    #btnFire:disabled { background: #3d3d3d; color: #8c8c8c; opacity: 1; cursor: not-allowed; }
+    #btn-abort { background: #7f1d1d; font-size: 15px; padding: 14px; }
+    #btn-inhibit, #btn-clear, #deadman-hold { background: #2a2a2a; color: var(--ink); }
+    .lamps { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0; }
+    .lamp { padding: 8px; text-align: center; font-size: 10px; letter-spacing: .08em; background: #161616; border: 1px solid var(--line); }
+    .lamp.on.bad { background: #7f1d1d; }
+    .lamp.on.good { background: #145214; }
+    .lamp.off.good { color: var(--mute); }
+    .meta { color: var(--mute); font-variant-numeric: tabular-nums; }
+    label.mock { display: flex; align-items: center; gap: 6px; color: var(--mute); font-size: 11px; }
+    #cmdlog { min-height: 2.2em; color: var(--mute); font-size: 11px; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <div class="brand">
+        <div class="mark" aria-hidden="true"></div>
+        <h1>NYPD C-UAS</h1>
+        <button type="button" id="live-btn">LIVE</button>
+        <span class="mute">Map</span>
+      </div>
+      <div id="banner">NET/INERT — no EMP/HPM</div>
+      <div class="hdr-right">
+        <span id="source">connecting…</span>
+        <span id="clock">—</span>
+      </div>
+    </header>
+    <div class="body">
+      <nav class="rail" aria-label="Views">
+        <button type="button" title="Overview">▦</button>
+        <button type="button" title="Tracks">◎</button>
+        <button type="button" class="active" title="Map">◉</button>
+        <button type="button" title="Layers">☰</button>
+      </nav>
+      <aside class="tracks" aria-label="Tracks">
+        <div class="pane-h">
+          <div class="row-between">
+            <p class="title">Tracks</p>
+            <p class="mute" id="fleet-counts">2E · 1S</p>
+          </div>
+          <div class="search">
+            <span class="mute">⌕</span>
+            <input id="filter" placeholder="Filter callsign…" />
+          </div>
+          <label class="mock"><input type="checkbox" id="mock" /> mock</label>
+        </div>
+        <div class="scroll">
+          <p class="mute" style="margin: 0 0 6px 4px">Assumed Friend · grouped</p>
+          <div class="group">
+            <button type="button" class="group-h">
+              <span class="ico eagle">✈</span>
+              <span>EAGLE strike</span>
+              <span class="count" id="eagle-count" style="background:#00AA0022;color:var(--green)">2</span>
+            </button>
+            <div id="eagle-rows"></div>
+          </div>
+          <div class="group">
+            <button type="button" class="group-h">
+              <span class="ico scout">▦</span>
+              <span>SCOUT ISR</span>
+              <span class="count" id="scout-count" style="background:#0066FF22;color:var(--blue)">1</span>
+            </button>
+            <div id="scout-rows"></div>
+          </div>
+          <div class="group">
+            <button type="button" class="group-h">
+              <span class="ico radar">◎</span>
+              <span>Radar tracks</span>
+              <span class="count" id="radar-count" style="background:#FFD00022;color:var(--yellow)">3</span>
+            </button>
+            <div id="radar-rows"></div>
+          </div>
+        </div>
+        <div class="asset-card">
+          <div class="row-between">
+            <div>
+              <p class="title" id="sel-call">EAGLE-1</p>
+              <p class="mute" style="margin-top:4px">
+                <span id="sel-online">ONLINE</span> · <span id="sel-status">standby</span>
+                <span class="chip">Friendly</span>
+              </p>
+            </div>
+          </div>
+          <p class="lattice-label" style="margin-top:10px">Asset data</p>
+          <div class="kv">
+            <div><p class="mute">Altitude</p><p class="lattice-value" id="sel-alt">—</p></div>
+            <div><p class="mute">Heading</p><p class="lattice-value" id="sel-hdg">—</p></div>
+            <div><p class="mute">Speed</p><p class="lattice-value" id="sel-spd">—</p></div>
+            <div><p class="mute">Link</p><p class="lattice-value" id="sel-link">—</p></div>
+          </div>
+          <div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
+            <p class="mute">Location</p>
+            <p class="lattice-value" id="sel-lla">—</p>
+            <p class="mute" id="sel-mgrs">—</p>
+          </div>
+          <p class="meta" style="margin-top:8px">Selected <span id="selected">T42 (drone)</span></p>
+        </div>
+      </aside>
+      <main class="map-wrap" aria-label="Satellite map">
+        <div id="cop-map"></div>
+        <div class="map-hud top">
+          <div class="hud-card">SITE-1 · rural plot · 2 km ring</div>
+          <div class="hud-card">Anchored to <span id="hud-tgt">—</span></div>
+        </div>
+        <div class="map-hud bl">
+          <div class="hud-card">
+            <p class="mute">Speed / Alt</p>
+            <p class="big"><span id="hud-spd">0 km/h</span> · <span id="hud-alt">0 m</span></p>
+          </div>
+        </div>
+        <div class="footer-lla">
+          <span id="cursor-lla">41.39150° N  74.68720° W</span>
+          · <span id="cursor-mgrs">18T WL 00000 00000</span>
+        </div>
+        <div class="map-hud br">
+          <button type="button" class="zoom-btn" id="btn-frame" title="Frame">F</button>
+          <button type="button" class="zoom-btn" id="zoom-in">+</button>
+          <button type="button" class="zoom-btn" id="zoom-out">−</button>
+        </div>
+      </main>
+      <aside class="mission hitl" aria-label="Mission">
+        <div class="pane-h">
+          <div class="row-between">
+            <p class="title">Mission</p>
+            <span class="mute" id="phase">IDLE</span>
+          </div>
+        </div>
+        <div class="mission-scroll">
+          <div class="box">
+            <div class="row-between">
+              <p class="title" id="mission-title">Standby</p>
+              <span id="mission-state" class="mute">Idle</span>
+            </div>
+            <p class="mute" style="margin:8px 0 0">Designated <span id="desig">none</span></p>
+            <div id="mode" class="mode" style="margin-top:6px">IDLE</div>
+            <div class="mute" id="lockstate">NO LOCK</div>
+            <div class="bar"><div id="lockbar"></div></div>
+            <div class="meta">Q <span id="locktxt">0.00</span></div>
+          </div>
+          <div class="box">
+            <p class="title">Scout ISR</p>
+            <p class="mute" style="margin:4px 0 8px">seeker PIP · /cuas/seeker/image</p>
+            <img id="seeker-img" alt="Scout ISR seeker" />
+            <canvas id="pip" width="320" height="180"></canvas>
+          </div>
+          <div class="box">
+            <p class="title">Fire / arm</p>
+            <div class="lamps">
+              <div id="people" class="lamp">PEOPLE</div>
+              <div id="groundi" class="lamp">GROUND</div>
+              <div id="site" class="lamp">SITE</div>
+              <div id="deadman" class="lamp">DEAD-MAN</div>
+              <div id="abortlamp" class="lamp">ABORT</div>
+            </div>
+            <button id="btn-designate" type="button">DESIGNATE</button>
+            <button id="btn-arm" type="button">ARM</button>
+            <button id="btnFire" type="button">FIRE</button>
+            <button id="deadman-hold" type="button">HOLD DEAD-MAN</button>
+            <button id="btn-inhibit" type="button">INHIBIT</button>
+            <button id="btn-clear" type="button">CLEAR INHIBIT</button>
+            <button id="btn-abort" type="button">ABORT</button>
+            <p class="meta">Abort note: <span id="abortnote">—</span></p>
+            <div id="cmdlog">Designate a UAS track before arm. Fire is gated (lock + arm + drone). Abort is always live.</div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script type="module" src="./dist/app.js"></script>
+</body>
+</html>

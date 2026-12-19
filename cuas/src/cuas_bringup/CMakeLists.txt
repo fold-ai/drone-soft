@@ -6,6 +6,12 @@ find_package(ament_cmake REQUIRED)
 install(DIRECTORY launch config operator
   DESTINATION share/${PROJECT_NAME}
 )
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../../ground_ui/index.html
+  DESTINATION share/${PROJECT_NAME}/operator
+)
+install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../../ground_ui/dist
+  DESTINATION share/${PROJECT_NAME}/operator
+)
 install(PROGRAMS scripts/operator_panel.py
   DESTINATION lib/${PROJECT_NAME}
 )

@@ -1,10 +1,10 @@
-# CUAS ground operator UI
+# CUAS ground operator COP
 
-HITL shell for the interceptor ground station: **seeker PIP**, **mode**, **lock quality**, designate / arm / abort / inhibit, and a drone vs bird vs person track filter.
+EAGLE-style common operational picture for the interceptor ground station: **dark satellite map**, left **Tracks** (EAGLE-1.. / SCOUT ISR / radar), **yellow engagement ring**, right **Mission** (designate / arm / gated fire / abort), **Scout ISR** seeker PIP, speed/alt HUD, lat/lon footer.
 
-Foxglove layouts (map / image / gauges) live in `../src/cuas_ground/layouts/`. This page owns the two-step designate and the big ABORT. Do not put Fire on a Foxglove Publish button.
+Foxglove layouts remain in `../src/cuas_ground/layouts/`. This page owns HITL. Fire is gated (designated UAS + arm + lock + inhibits clear). No EMP/HPM internals. No Ultralytics.
 
-No EMP/HPM controls. No Ultralytics.
+ROS pins: `/cuas/ground/tracks`, `/cuas/ground/designate`, `/cuas/onboard/request_arm_takeoff`, `/cuas/ground/operator_command` (abort=3, fire=6), `/cuas/seeker/measurement`, `/cuas/px4/ownship`.
 
 ## Run
 
@@ -13,15 +13,17 @@ No EMP/HPM controls. No Ultralytics.
    ```bash
    ros2 launch cuas_bringup ground.launch.py
    # or SIL: ros2 launch cuas_bringup sil.launch.py
+   ros2 launch cuas_bringup operator.launch.py
    ```
 
-2. UI:
+2. UI (this folder, talks to `:8090` then `:8088`):
 
    ```bash
    cd cuas/ground_ui
+   npm run build   # tsc → dist/
    python3 -m http.server 4173 --bind 127.0.0.1
    ```
 
-   Open `http://127.0.0.1:4173`. Enable **mock** if the station is not running. The station JSON API is `http://127.0.0.1:8090/api/status`.
+   Open `http://127.0.0.1:4173`. Enable **mock** if the station is not running.
 
-Foxglove: load `watch.json` (pre-launch) or `engage.json` (post-arm) from `cuas/src/cuas_ground/layouts/`.
+   Operator panel COP: `python3 ../src/cuas_bringup/scripts/operator_panel.py --static-only` → `http://127.0.0.1:8088/`.

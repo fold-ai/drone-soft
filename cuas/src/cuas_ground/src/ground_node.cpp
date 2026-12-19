@@ -161,6 +161,10 @@ GroundNode::GroundNode(const rclcpp::NodeOptions& options) : rclcpp::Node("groun
   declare_parameter("bird_vn", 2.0);
   declare_parameter("bird_ve", 8.0);
   declare_parameter("bird_vd", 0.0);
+  declare_parameter("site_lat", 41.3915);
+  declare_parameter("site_lon", -74.6872);
+  declare_parameter("site_ring_m", 2000.0);
+  declare_parameter("site_name", std::string("SITE-1"));
 
   sil_track_id_ = static_cast<uint64_t>(get_parameter("track_id").as_int());
   auto_designate_ = get_parameter("auto_designate").as_bool();
@@ -198,6 +202,10 @@ GroundNode::GroundNode(const rclcpp::NodeOptions& options) : rclcpp::Node("groun
     radar_ = std::make_unique<SyntheticRadar>(syn);
   }
   station_.set_radar_source_name(radar_->name());
+  site_lat_ = get_parameter("site_lat").as_double();
+  site_lon_ = get_parameter("site_lon").as_double();
+  site_ring_m_ = get_parameter("site_ring_m").as_double();
+  site_name_ = get_parameter("site_name").as_string();
 
   const auto qos_rel = rclcpp::QoS(10).reliable();
   const auto qos_des = rclcpp::QoS(1).reliable().transient_local();
@@ -231,6 +239,8 @@ GroundNode::GroundNode(const rclcpp::NodeOptions& options) : rclcpp::Node("groun
   sub_seek_ = create_subscription<cuas_msgs::msg::SeekerMeasurement>(
       "/cuas/seeker/measurement", qos,
       std::bind(&GroundNode::on_seeker, this, std::placeholders::_1));
+  sub_own_ = create_subscription<cuas_msgs::msg::OwnshipState>(
+      "/cuas/px4/ownship", qos, std::bind(&GroundNode::on_ownship, this, std::placeholders::_1));
 
   http_port_ = static_cast<uint16_t>(get_parameter("http_port").as_int());
   if (http_port_ > 0) {
@@ -273,6 +283,19 @@ GroundNode::~GroundNode() {
 void GroundNode::on_air_mode(const cuas_msgs::msg::MissionMode::SharedPtr msg) {
   air_mode_ = msg->mode;
   air_mode_name_ = cuas::mode_name(static_cast<cuas::Mode>(msg->mode));
+  effector_arm_ = msg->effector_arm;
+  fire_ok_ = msg->fire_ok;
+}
+
+void GroundNode::on_ownship(const cuas_msgs::msg::OwnshipState::SharedPtr msg) {
+  ownship_valid_ = true;
+  own_n_ = msg->state.position[0];
+  own_e_ = msg->state.position[1];
+  own_d_ = msg->state.position[2];
+  own_vn_ = msg->state.velocity[0];
+  own_ve_ = msg->state.velocity[1];
+  own_vd_ = msg->state.velocity[2];
+  own_yaw_ = msg->yaw;
 }
 
 void GroundNode::on_seeker(const cuas_msgs::msg::SeekerMeasurement::SharedPtr msg) {
@@ -295,6 +318,9 @@ void GroundNode::on_operator_topic(const cuas_msgs::msg::OperatorCommand::Shared
       break;
     case 5:
       station_.set_inhibit_latch(false);
+      break;
+    case 6:
+      // Fire is HITL-gated in handle_http; topic path is operator_command=6 only.
       break;
     case 7:
       station_.set_deadman(true, t);
@@ -655,6 +681,24 @@ void GroundNode::handle_http(int fd) {
     send(200, "{\"accepted\":true}");
     return;
   }
+  if (method == "POST" && path == "/api/fire") {
+    const auto snap = station_.snapshot();
+    const bool drone = snap.operator_class == cuas::Classification::Uas;
+    const bool blocked = station_.fire_blocked() || !snap.designated || !snap.engage_authorized ||
+                         !snap.arm_requested || !drone || !seeker_locked_;
+    if (blocked) {
+      send(400, "{\"accepted\":false,\"ok\":false,\"reason\":\"fire inhibited\"}");
+      return;
+    }
+    cuas_msgs::msg::OperatorCommand op;
+    op.header.stamp = now();
+    op.command = static_cast<uint8_t>(HitlCommand::Fire);
+    op.track_id = snap.designated_track_id;
+    op.note = "HITL fire net/inert";
+    pub_op_->publish(op);
+    send(200, "{\"accepted\":true,\"ok\":true,\"reason\":\"fire (net/inert)\"}");
+    return;
+  }
 
   const auto snap = station_.snapshot();
   std::ostringstream js;
@@ -679,6 +723,15 @@ void GroundNode::handle_http(int fd) {
      << ",\"seeker_az_rad\":" << seeker_az_ << ",\"seeker_el_rad\":" << seeker_el_
      << ",\"abort_note\":\"" << snap.abort_note << "\""
      << ",\"legal_banner\":\"NET/INERT — no EMP/HPM\""
+     << ",\"fire_ok\":" << (fire_ok_ ? "true" : "false")
+     << ",\"fire_blocked\":" << (station_.fire_blocked() ? "true" : "false")
+     << ",\"effector_arm\":" << (effector_arm_ ? "true" : "false")
+     << ",\"site\":{\"lat\":" << site_lat_ << ",\"lon\":" << site_lon_
+     << ",\"name\":\"" << site_name_ << "\",\"ring_m\":" << site_ring_m_ << "}"
+     << ",\"ownship\":{\"valid\":" << (ownship_valid_ ? "true" : "false")
+     << ",\"n\":" << own_n_ << ",\"e\":" << own_e_ << ",\"d\":" << own_d_
+     << ",\"vn\":" << own_vn_ << ",\"ve\":" << own_ve_ << ",\"vd\":" << own_vd_
+     << ",\"yaw\":" << own_yaw_ << "}"
      << ",\"tracks\":[";
   bool first = true;
   for (const auto& tr : snap.tracks) {
@@ -690,9 +743,32 @@ void GroundNode::handle_http(int fd) {
        << operator_class_name(tr.operator_class) << "\",\"radar_class\":\""
        << operator_class_name(tr.plot.class_hint) << "\",\"snr_db\":" << tr.plot.snr_db
        << ",\"designated\":" << (tr.designated ? "true" : "false") << ",\"n\":" << tr.plot.state.p.x()
-       << ",\"e\":" << tr.plot.state.p.y() << ",\"d\":" << tr.plot.state.p.z() << "}";
+       << ",\"e\":" << tr.plot.state.p.y() << ",\"d\":" << tr.plot.state.p.z()
+       << ",\"vn\":" << tr.plot.state.v.x() << ",\"ve\":" << tr.plot.state.v.y()
+       << ",\"vd\":" << tr.plot.state.v.z() << "}";
   }
-  js << "]}";
+  const double e1n = ownship_valid_ ? own_n_ : 2.0;
+  const double e1e = ownship_valid_ ? own_e_ : -8.0;
+  const double e1d = ownship_valid_ ? own_d_ : -2.0;
+  const double e1vn = ownship_valid_ ? own_vn_ : 0.0;
+  const double e1ve = ownship_valid_ ? own_ve_ : 0.0;
+  const double e1hdg = (std::abs(e1vn) < 1e-6 && std::abs(e1ve) < 1e-6)
+                           ? 0.0
+                           : std::atan2(e1ve, e1vn) * 180.0 / 3.141592653589793;
+  const double e1spd = std::hypot(e1vn, e1ve) * 3.6;
+  const char* e1st = snap.abort_latched ? "abort" : snap.arm_requested ? "enroute" : "standby";
+  js << "],\"assets\":["
+     << "{\"id\":\"eagle-1\",\"callsign\":\"EAGLE-1\",\"kind\":\"striker\",\"status\":\"" << e1st
+     << "\",\"n\":" << e1n << ",\"e\":" << e1e << ",\"d\":" << e1d << ",\"heading\":" << e1hdg
+     << ",\"speed_kmh\":" << e1spd << ",\"alt_m\":" << std::max(0.0, -e1d)
+     << ",\"link_pct\":94"
+     << (snap.designated ? ",\"assigned_track_id\":" + std::to_string(snap.designated_track_id) : "")
+     << "},"
+     << "{\"id\":\"eagle-2\",\"callsign\":\"EAGLE-2\",\"kind\":\"striker\",\"status\":\"standby\""
+     << ",\"n\":-18,\"e\":12,\"d\":-2,\"heading\":40,\"speed_kmh\":0,\"alt_m\":2,\"link_pct\":91},"
+     << "{\"id\":\"scout-1\",\"callsign\":\"SCOUT-1\",\"kind\":\"scout\",\"status\":\"overwatch\""
+     << ",\"n\":28,\"e\":-24,\"d\":-160,\"heading\":200,\"speed_kmh\":55,\"alt_m\":160,\"link_pct\":86}"
+     << "]}";
   send(200, js.str());
 }
 

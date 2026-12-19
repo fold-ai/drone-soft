@@ -23,6 +23,19 @@ SHARE_CANDIDATES = [
     Path("/opt/ros/jazzy/share/cuas_bringup/operator"),
 ]
 
+COP_CANDIDATES = [
+    Path(__file__).resolve().parents[3] / "ground_ui",
+    Path(__file__).resolve().parent.parent / "operator",
+    Path("/opt/ros/jazzy/share/cuas_bringup/operator"),
+]
+
+
+def cop_dir() -> Path:
+    for c in COP_CANDIDATES:
+        if (c / "index.html").is_file() or (c / "operator_panel.html").is_file():
+            return c
+    return SHARE_CANDIDATES[0]
+
 
 def operator_dir() -> Path:
     try:
@@ -132,6 +145,8 @@ class PanelState:
             "locked": False,
             "nis": 0.0,
             "mode": 0,
+            "air_mode": "IDLE",
+            "air_mode_id": 0,
             "track_id": 0,
             "reason": "",
             "inhibit_people": False,
@@ -140,11 +155,92 @@ class PanelState:
             "effector_arm": False,
             "seeker_image_topic": "/cuas/seeker/image",
             "mock": False,
+            "designated": False,
+            "engage_authorized": False,
+            "arm_requested": False,
+            "abort_latched": False,
+            "lock_quality": 0.0,
+            "seeker_locked": False,
+            "legal_banner": "NET/INERT — no EMP/HPM",
+            "radar_source": "synthetic",
+            "site": {"lat": 41.3915, "lon": -74.6872, "name": "SITE-1", "ring_m": 2000},
+            "ownship": {
+                "valid": False,
+                "n": 0.0,
+                "e": 0.0,
+                "d": -2.0,
+                "vn": 0.0,
+                "ve": 0.0,
+                "vd": 0.0,
+                "yaw": 0.0,
+            },
+            "tracks": [],
+            "assets": [
+                {
+                    "id": "eagle-1",
+                    "callsign": "EAGLE-1",
+                    "kind": "striker",
+                    "status": "standby",
+                    "n": 2,
+                    "e": -8,
+                    "d": -2,
+                    "heading": 0,
+                    "speed_kmh": 0,
+                    "alt_m": 2,
+                    "link_pct": 94,
+                },
+                {
+                    "id": "eagle-2",
+                    "callsign": "EAGLE-2",
+                    "kind": "striker",
+                    "status": "standby",
+                    "n": -18,
+                    "e": 12,
+                    "d": -2,
+                    "heading": 40,
+                    "speed_kmh": 0,
+                    "alt_m": 2,
+                    "link_pct": 91,
+                },
+                {
+                    "id": "scout-1",
+                    "callsign": "SCOUT-1",
+                    "kind": "scout",
+                    "status": "overwatch",
+                    "n": 28,
+                    "e": -24,
+                    "d": -160,
+                    "heading": 200,
+                    "speed_kmh": 55,
+                    "alt_m": 160,
+                    "link_pct": 86,
+                },
+            ],
         }
 
     def snapshot(self) -> dict[str, Any]:
+        modes = [
+            "IDLE",
+            "DESIGNATED",
+            "MIDCOURSE",
+            "COAST_UPLINK",
+            "TERMINAL",
+            "ENGAGE_WINDOW",
+            "ABORT",
+            "RTB",
+            "COAST_SEEKER",
+            "REACQUIRE",
+        ]
         with self.lock:
-            return dict(self.status)
+            s = dict(self.status)
+        mode = int(s.get("mode") or 0)
+        s["air_mode"] = modes[mode] if 0 <= mode < len(modes) else str(s.get("air_mode") or "IDLE")
+        s["air_mode_id"] = mode
+        s["lock_quality"] = float(s.get("quality") or s.get("lock_quality") or 0)
+        s["seeker_locked"] = bool(s.get("locked") or s.get("seeker_locked"))
+        s["seeker_track_id"] = int(s.get("track_id") or 0)
+        s["legal_banner"] = s.get("legal_banner") or "NET/INERT — no EMP/HPM"
+        return s
 
     def set_bmp(self, bmp: bytes) -> None:
         with self.lock:
@@ -185,9 +281,19 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
         root = operator_dir()
+        cop = cop_dir()
         if path in ("/", "/index.html", "/operator_panel.html"):
-            self._send(200, (root / "operator_panel.html").read_bytes(), "text/html; charset=utf-8")
+            html = cop / "index.html"
+            if not html.is_file():
+                html = root / "operator_panel.html"
+            self._send(200, html.read_bytes(), "text/html; charset=utf-8")
             return
+        if path.startswith("/dist/"):
+            f = cop / path.lstrip("/")
+            if f.is_file():
+                ctype = "text/javascript" if f.suffix == ".js" else "application/octet-stream"
+                self._send(200, f.read_bytes(), ctype)
+                return
         if path.endswith("foxglove_layout.json"):
             self._send(200, (root / "foxglove_layout.json").read_bytes(), "application/json")
             return
@@ -225,7 +331,16 @@ class RosBridge:
 
     def attach(self, node: Any) -> None:
         import rclpy
-        from cuas_msgs.msg import KinematicState, MissionMode, OperatorCommand, SafetyInhibits, SeekerMeasurement
+        from cuas_msgs.msg import (
+            KinematicState,
+            MissionMode,
+            OperatorCommand,
+            OwnshipState,
+            RadarTrackArray,
+            SafetyInhibits,
+            SeekerMeasurement,
+            TargetDesignation,
+        )
         from cuas_msgs.srv import DesignateTarget, RequestArmTakeoff
         from sensor_msgs.msg import Image
 
@@ -239,6 +354,9 @@ class RosBridge:
         node.create_subscription(SeekerMeasurement, "/cuas/seeker/measurement", self._on_seeker, qos_be)
         node.create_subscription(MissionMode, "/cuas/onboard/mission_mode", self._on_mode, qos_rel)
         node.create_subscription(SafetyInhibits, "/cuas/ground/safety_inhibits", self._on_inh, qos_rel)
+        node.create_subscription(RadarTrackArray, "/cuas/ground/tracks", self._on_tracks, qos_rel)
+        node.create_subscription(OwnshipState, "/cuas/px4/ownship", self._on_ownship, qos_be)
+        node.create_subscription(TargetDesignation, "/cuas/ground/target_designation", self._on_desig, qos_rel)
         node.create_subscription(Image, "/camera/image_raw", self._on_raw, qos_be)
         self.pub_image = node.create_publisher(Image, "/cuas/seeker/image", qos_be)
         self.pub_op = node.create_publisher(OperatorCommand, "/cuas/ground/operator_command", qos_rel)
@@ -265,6 +383,53 @@ class RosBridge:
             site_clear=bool(msg.site_clear),
         )
 
+    def _on_tracks(self, msg: Any) -> None:
+        names = {0: "unknown", 1: "drone", 2: "bird", 3: "friendly", 4: "person"}
+        tracks = []
+        for t in msg.tracks:
+            pos = list(t.state.position)
+            vel = list(t.state.velocity)
+            tracks.append(
+                {
+                    "track_id": int(t.track_id),
+                    "class": names.get(int(t.operator_class or t.classification), "unknown"),
+                    "radar_class": names.get(int(t.classification), "unknown"),
+                    "snr_db": float(t.snr_db),
+                    "designated": bool(t.designated),
+                    "n": float(pos[0]) if pos else 0.0,
+                    "e": float(pos[1]) if len(pos) > 1 else 0.0,
+                    "d": float(pos[2]) if len(pos) > 2 else 0.0,
+                    "vn": float(vel[0]) if vel else 0.0,
+                    "ve": float(vel[1]) if len(vel) > 1 else 0.0,
+                    "vd": float(vel[2]) if len(vel) > 2 else 0.0,
+                }
+            )
+        STATE.update(tracks=tracks, radar_source=str(msg.radar_source or "synthetic"))
+
+    def _on_ownship(self, msg: Any) -> None:
+        pos = list(msg.state.position)
+        vel = list(msg.state.velocity)
+        STATE.update(
+            ownship={
+                "valid": True,
+                "n": float(pos[0]) if pos else 0.0,
+                "e": float(pos[1]) if len(pos) > 1 else 0.0,
+                "d": float(pos[2]) if len(pos) > 2 else 0.0,
+                "vn": float(vel[0]) if vel else 0.0,
+                "ve": float(vel[1]) if len(vel) > 1 else 0.0,
+                "vd": float(vel[2]) if len(vel) > 2 else 0.0,
+                "yaw": float(msg.yaw),
+            }
+        )
+
+    def _on_desig(self, msg: Any) -> None:
+        STATE.update(
+            designated=True,
+            track_id=int(msg.track_id),
+            engage_authorized=bool(msg.engage_authorized),
+            designation_seq=int(msg.designation_seq),
+        )
+
     def _on_raw(self, msg: Any) -> None:
         self.pub_image.publish(msg)
         bmp = image_to_bmp(msg)
@@ -281,6 +446,18 @@ class RosBridge:
             return self._arm(track_id)
         if path == "/api/abort":
             return self._abort(track_id)
+        if path == "/api/fire":
+            return self._fire(track_id)
+        if path == "/api/deadman":
+            STATE.update(deadman_ok=bool(payload.get("held")))
+            return {"ok": True, "reason": "deadman"}
+        if path == "/api/inhibit":
+            STATE.update(
+                inhibit_people=bool(payload.get("people", False)),
+                inhibit_ground=bool(payload.get("ground", False)),
+                inhibit_latched=bool(payload.get("latch", True)),
+            )
+            return {"ok": True, "reason": "inhibit"}
         return {"ok": False, "reason": "unknown command"}
 
     def _wait_future(self, fut: Any, timeout_sec: float) -> Any:
@@ -331,21 +508,76 @@ class RosBridge:
         self.pub_op.publish(msg)
         return {"ok": True, "reason": "abort published (command=3)"}
 
+    def _fire(self, track_id: int) -> dict[str, Any]:
+        snap = STATE.snapshot()
+        cls = int(snap.get("classification") or 0)
+        if cls == 2:
+            return {"ok": False, "reason": "bird no-fire; track kept"}
+        if cls == 4:
+            return {"ok": False, "reason": "person inhibit"}
+        if not snap.get("locked") and not snap.get("seeker_locked"):
+            return {"ok": False, "reason": "no lock"}
+        if int(snap.get("mode") or 0) < 2 and not snap.get("arm_requested"):
+            return {"ok": False, "reason": "arm required before fire"}
+        if snap.get("inhibit_people") or snap.get("inhibit_ground"):
+            return {"ok": False, "reason": "fire inhibited"}
+        msg = self.OperatorCommand()
+        msg.command = 6
+        msg.track_id = track_id
+        msg.note = "HITL fire net/inert"
+        self.pub_op.publish(msg)
+        return {"ok": True, "reason": "fire published (command=6, net/inert)"}
+
     def _mock_dispatch(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
         cls = int(payload.get("classification", 1))
         if path == "/api/designate":
             if cls in (2, 3, 4):
                 return {"ok": False, "reason": "class not engageable (bird/friendly/person)"}
-            STATE.update(track_id=int(payload.get("track_id") or 42), mode=1, reason="designated")
+            STATE.update(
+                track_id=int(payload.get("track_id") or 42),
+                mode=1,
+                designated=True,
+                engage_authorized=True,
+                classification=cls,
+                designation_seq=1,
+                reason="designated",
+            )
             return {"ok": True, "reason": "designated (mock)"}
         if path == "/api/arm":
             if STATE.snapshot().get("mode", 0) < 1:
                 return {"ok": False, "reason": "no target designation; arm/takeoff inhibited"}
-            STATE.update(mode=2, effector_arm=True, reason="armed (mock)")
+            STATE.update(mode=2, effector_arm=True, arm_requested=True, reason="armed (mock)")
             return {"ok": True, "reason": "armed (mock)"}
         if path == "/api/abort":
-            STATE.update(mode=6, effector_arm=False, locked=False, reason="operator abort")
+            STATE.update(
+                mode=6,
+                effector_arm=False,
+                locked=False,
+                abort_latched=True,
+                arm_requested=False,
+                reason="operator abort",
+            )
             return {"ok": True, "reason": "abort (mock)"}
+        if path == "/api/fire":
+            snap = STATE.snapshot()
+            cls = int(payload.get("classification", snap.get("classification") or 1))
+            if cls in (2, 3, 4):
+                return {"ok": False, "reason": "class not engageable (bird/friendly/person)"}
+            if int(snap.get("mode") or 0) < 2:
+                return {"ok": False, "reason": "fire inhibited"}
+            if not snap.get("locked"):
+                return {"ok": False, "reason": "no lock"}
+            STATE.update(reason="fire (mock net/inert)")
+            return {"ok": True, "reason": "fire (mock net/inert)"}
+        if path == "/api/deadman":
+            STATE.update(deadman_ok=bool(payload.get("held", True)))
+            return {"ok": True, "reason": "deadman (mock)"}
+        if path == "/api/inhibit":
+            STATE.update(
+                inhibit_people=bool(payload.get("people", False)),
+                inhibit_latched=bool(payload.get("latch", True)),
+            )
+            return {"ok": True, "reason": "inhibit (mock)"}
         return {"ok": False, "reason": "unknown command"}
 
 
@@ -358,7 +590,7 @@ def mock_tick() -> None:
 
     cycle = itertools.cycle(
         [
-            {"classification": 1, "quality": 0.86, "locked": True, "label": "DRONE", "color": (0, 212, 255)},
+            {"classification": 1, "quality": 0.86, "locked": False, "label": "DRONE", "color": (0, 212, 255)},
             {"classification": 2, "quality": 0.41, "locked": False, "label": "BIRD", "color": (245, 197, 66)},
         ]
     )
@@ -371,6 +603,47 @@ def mock_tick() -> None:
             nis=4.2 if item["locked"] else 14.0,
             mock=True,
             site_clear=True,
+            tracks=[
+                {
+                    "track_id": 42,
+                    "class": "drone",
+                    "radar_class": "drone",
+                    "snr_db": 18,
+                    "designated": False,
+                    "n": 80,
+                    "e": 2,
+                    "d": -20,
+                    "vn": -12,
+                    "ve": 0,
+                    "vd": 0,
+                },
+                {
+                    "track_id": 7,
+                    "class": "bird",
+                    "radar_class": "bird",
+                    "snr_db": 11,
+                    "designated": False,
+                    "n": 60,
+                    "e": 40,
+                    "d": -15,
+                    "vn": 2,
+                    "ve": 8,
+                    "vd": 0,
+                },
+                {
+                    "track_id": 99,
+                    "class": "person",
+                    "radar_class": "person",
+                    "snr_db": 6,
+                    "designated": False,
+                    "n": 30,
+                    "e": -10,
+                    "d": -1,
+                    "vn": 0,
+                    "ve": 0,
+                    "vd": 0,
+                },
+            ],
         )
         STATE.set_bmp(placeholder_bmp(item["label"], item["color"]))
         time.sleep(2.0)

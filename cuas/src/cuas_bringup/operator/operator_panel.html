@@ -3,210 +3,323 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>C-UAS operator — designate / arm / abort</title>
+  <title>NYPD C-UAS — COP</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
     :root {
-      --bg: #0d1117;
-      --panel: #161b22;
-      --line: #30363d;
-      --text: #e6edf3;
-      --muted: #8b949e;
-      --drone: #00d4ff;
-      --bird: #f5c542;
-      --person: #e85d4c;
-      --ok: #3ddc84;
-      --abort: #b91c1c;
-      --arm: #0ea5e9;
-      --des: #7c3aed;
-      --unknown: #f5c542;
+      color-scheme: dark;
+      --bg: #121212;
+      --header: #161616;
+      --panel: #1e1e1e;
+      --line: #3d3d3d;
+      --ink: #e8e8e8;
+      --mute: #8c8c8c;
+      --yellow: #FFD000;
+      --green: #00AA00;
+      --blue: #0066FF;
+      --red: #FF0000;
     }
     * { box-sizing: border-box; }
-    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
-      font: 14px/1.4 ui-sans-serif, system-ui, sans-serif; }
+    html, body { height: 100%; overflow: hidden; margin: 0;
+      background: var(--bg); color: var(--ink);
+      font: 12px/1.4 Inter, "Helvetica Neue", Helvetica, Arial, sans-serif; }
+    .shell { display: flex; flex-direction: column; height: 100dvh; }
     header {
-      display: flex; align-items: center; gap: 16px;
-      padding: 10px 16px; border-bottom: 1px solid var(--line); background: #010409;
+      display: flex; align-items: center; justify-content: space-between;
+      height: 44px; padding: 0 12px; flex-shrink: 0;
+      background: var(--header); border-bottom: 1px solid var(--line);
     }
-    header h1 { font-size: 15px; font-weight: 650; margin: 0; letter-spacing: .04em; }
-    .banner {
-      margin-left: auto; font-size: 12px; color: var(--muted);
-      border: 1px solid var(--line); padding: 4px 10px; border-radius: 999px;
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .mark {
+      width: 18px; height: 18px; background: var(--yellow);
+      transform: rotate(45deg); border: 1px solid #fff8;
     }
-    .link { color: var(--muted); }
-    .grid {
-      display: grid; grid-template-columns: 1.4fr 1fr; grid-template-rows: 1fr auto;
-      gap: 12px; padding: 12px; height: calc(100% - 48px);
+    h1 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .04em; }
+    #banner { color: var(--yellow); font-size: 11px; }
+    .hdr-right { display: flex; align-items: center; gap: 8px; color: var(--mute); font-size: 11px; }
+    #live-btn {
+      height: 28px; min-width: 52px; padding: 0 10px; border-radius: 2px;
+      border: 1px solid var(--line); background: var(--panel); color: #a0a0a0; font: 11px/1 inherit;
     }
-    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
-    .seeker { position: relative; min-height: 280px; overflow: hidden; }
-    .seeker img, .seeker canvas { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
-    .pip {
-      position: absolute; left: 12px; top: 12px; display: flex; gap: 8px; flex-wrap: wrap;
+    #live-btn.live-on { color: var(--green); border-color: #00AA0066; }
+    #clock { font-variant-numeric: tabular-nums; }
+    .body { display: flex; min-height: 0; flex: 1; }
+    nav.rail {
+      width: 48px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center;
+      gap: 2px; padding: 8px 0; background: var(--header); border-right: 1px solid var(--line);
     }
-    .badge {
-      font: 700 12px/1 ui-monospace, monospace; letter-spacing: .08em;
-      padding: 6px 10px; border-radius: 6px; background: #000a; border: 1px solid var(--line);
+    nav.rail button {
+      width: 40px; height: 40px; border: 0; border-radius: 4px; background: transparent;
+      color: var(--mute); cursor: pointer;
     }
-    .badge.drone { color: var(--drone); border-color: var(--drone); }
-    .badge.bird { color: var(--bird); border-color: var(--bird); }
-    .badge.person { color: var(--person); border-color: var(--person); }
-    .badge.unknown, .badge.friendly { color: var(--unknown); border-color: var(--unknown); }
-    .badge.lock { color: var(--ok); border-color: var(--ok); }
-    .badge.nolock { color: var(--muted); }
-    .topic { position: absolute; right: 12px; bottom: 12px; font: 11px ui-monospace, monospace; color: var(--muted); }
-    h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); margin: 0 0 10px; }
-    label { display: block; font-size: 11px; color: var(--muted); margin: 8px 0 4px; }
-    input, select {
-      width: 100%; background: #0d1117; color: var(--text); border: 1px solid var(--line);
-      border-radius: 6px; padding: 8px;
+    nav.rail button.active, nav.rail button:hover { background: #2a2a2a; color: var(--ink); }
+    aside.tracks, aside.mission {
+      display: flex; flex-direction: column; background: var(--panel);
+      min-height: 0;
     }
-    .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
-    button {
-      border: 0; border-radius: 8px; padding: 12px 8px; font-weight: 700; letter-spacing: .08em;
-      cursor: pointer; color: #fff;
+    aside.tracks { width: 280px; border-right: 1px solid var(--line); }
+    aside.mission { width: 300px; border-left: 1px solid var(--line); }
+    .pane-h {
+      padding: 12px; border-bottom: 1px solid var(--line);
     }
-    button:disabled { opacity: .45; cursor: not-allowed; }
-    .des { background: var(--des); }
-    .arm { background: var(--arm); }
-    .abort { background: var(--abort); grid-column: 1 / -1; font-size: 18px; padding: 16px; }
-    .qbar { height: 14px; background: #010409; border-radius: 7px; overflow: hidden; border: 1px solid var(--line); }
-    .qfill { height: 100%; width: 0; background: linear-gradient(90deg, #e85d4c, #f5c542, #3ddc84); }
-    .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin-top: 10px; font: 12px ui-monospace, monospace; }
-    .meta span { color: var(--muted); }
-    .status { margin-top: 10px; min-height: 2.4em; color: var(--muted); font-size: 12px; }
-    .lamps { display: flex; gap: 8px; flex-wrap: wrap; }
-    .lamp { font: 700 11px/1 ui-monospace, monospace; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); }
-    .lamp.on { color: var(--ok); border-color: var(--ok); }
-    .lamp.hot { color: var(--person); border-color: var(--person); }
-    footer { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+    .pane-h p { margin: 0; }
+    .row-between { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .title { font-size: 12px; font-weight: 600; }
+    .mute, .lattice-label { color: var(--mute); font-size: 11px; }
+    .lattice-label { font-weight: 500; letter-spacing: .08em; text-transform: uppercase; }
+    .lattice-value { font-size: 13px; font-variant-numeric: tabular-nums; }
+    .search {
+      margin-top: 8px; display: flex; align-items: center; gap: 8px;
+      border: 1px solid var(--line); background: #161616; border-radius: 2px; padding: 6px 8px;
+    }
+    .search input, .search select {
+      width: 100%; background: transparent; border: 0; color: var(--ink); outline: none; font: inherit;
+    }
+    .scroll { flex: 1; overflow: auto; padding: 8px; }
+    .group { border: 1px solid var(--line); border-radius: 2px; margin-bottom: 6px; }
+    .group-h {
+      display: flex; align-items: center; gap: 8px; padding: 8px;
+      color: var(--ink); width: 100%; background: transparent; border: 0; text-align: left; cursor: pointer;
+    }
+    .ico {
+      width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;
+      border-radius: 3px; flex-shrink: 0; font-size: 11px;
+    }
+    .ico.eagle { background: #00AA0022; color: var(--green); }
+    .ico.scout { background: #0066FF22; color: var(--blue); }
+    .ico.radar { background: #FFD00022; color: var(--yellow); }
+    .count {
+      margin-left: auto; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 2px;
+    }
+    .unit-row {
+      display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto;
+      gap: 0 8px; width: 100%; text-align: left; background: transparent; color: inherit;
+      border: 0; border-top: 1px solid var(--line); padding: 8px 8px 8px 32px; cursor: pointer;
+    }
+    .unit-row.selected { background: #2a2a2a; }
+    .unit-row.hooked { box-shadow: inset 2px 0 0 var(--yellow); }
+    .unit-row .call { font-weight: 500; font-size: 12px; }
+    .unit-row .st { font-size: 10px; color: var(--mute); }
+    .unit-row .st.scout { color: var(--blue); }
+    .unit-row .st.hot { color: var(--red); }
+    .unit-row .sub { grid-column: 1 / -1; font-size: 10px; }
+    .asset-card { border-top: 1px solid var(--line); padding: 10px 12px; flex-shrink: 0; }
+    .asset-card .kv { margin-top: 6px; gap: 6px 12px; }
+    .chip {
+      font-size: 10px; padding: 2px 6px; border-radius: 2px;
+      color: var(--green); background: #00AA0022;
+    }
+    .kv { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; margin-top: 10px; }
+    .map-wrap { position: relative; flex: 1; min-width: 0; min-height: 0; background: #121212; }
+    #cop-map, .leaflet-container { width: 100%; height: 100%; background: #121212; }
+    .cop-marker { background: transparent !important; border: none !important; }
+    .map-hud {
+      pointer-events: none; position: absolute; z-index: 500;
+    }
+    .map-hud.top { inset: 12px 12px auto 12px; display: flex; justify-content: space-between; }
+    .map-hud.bl { left: 12px; bottom: 12px; }
+    .map-hud.br { right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 4px; pointer-events: auto; }
+    .hud-card {
+      background: #1e1e1ef2; border: 1px solid var(--line); padding: 8px 10px; color: #c0c0c0;
+    }
+    .hud-card .big { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink); }
+    .zoom-btn {
+      width: 32px; height: 32px; border: 1px solid var(--line); background: #1e1e1ef2;
+      color: #c0c0c0; cursor: pointer;
+    }
+    .footer-lla {
+      pointer-events: none; position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
+      z-index: 500; background: #1e1e1ef2; border: 1px solid var(--line);
+      padding: 6px 10px; font-variant-numeric: tabular-nums; font-size: 12px; white-space: nowrap;
+    }
+    .mission-scroll { flex: 1; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+    .box { border: 1px solid var(--line); background: #161616; padding: 12px; }
+    .hot { color: var(--red); font-weight: 500; }
+    .ok { color: var(--green); }
+    .mode { font-size: 18px; font-weight: 700; letter-spacing: .06em; }
+    .mode.abort, .mode.rtb { color: var(--red); }
+    .mode.terminal, .mode.engage_window { color: var(--green); }
+    .bar { height: 8px; background: #161616; border: 1px solid var(--line); overflow: hidden; margin: 6px 0; }
+    #lockbar { height: 100%; width: 0; background: linear-gradient(90deg, var(--yellow), var(--green)); }
+    canvas#pip { width: 100%; height: 96px; background: #03080c; display: block; }
+    #seeker-img { width: 100%; max-height: 96px; object-fit: contain; display: none; background: #000; }
+    .hitl button, .btns button {
+      width: 100%; margin: 0 0 6px; padding: 10px; border-radius: 2px; border: 0;
+      font-weight: 700; letter-spacing: .06em; cursor: pointer; color: #fff;
+    }
+    #btn-designate { background: #3d3d3d; }
+    #btn-arm { background: var(--yellow); color: #121212; }
+    #btnFire { background: var(--red); }
+    #btnFire:disabled { background: #3d3d3d; color: #8c8c8c; opacity: 1; cursor: not-allowed; }
+    #btn-abort { background: #7f1d1d; font-size: 15px; padding: 14px; }
+    #btn-inhibit, #btn-clear, #deadman-hold { background: #2a2a2a; color: var(--ink); }
+    .lamps { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0; }
+    .lamp { padding: 8px; text-align: center; font-size: 10px; letter-spacing: .08em; background: #161616; border: 1px solid var(--line); }
+    .lamp.on.bad { background: #7f1d1d; }
+    .lamp.on.good { background: #145214; }
+    .lamp.off.good { color: var(--mute); }
+    .meta { color: var(--mute); font-variant-numeric: tabular-nums; }
+    label.mock { display: flex; align-items: center; gap: 6px; color: var(--mute); font-size: 11px; }
+    #cmdlog { min-height: 2.2em; color: var(--mute); font-size: 11px; }
   </style>
 </head>
 <body>
-  <header>
-    <h1>NYPD C-UAS — operator HITL</h1>
-    <div class="banner">NET / INERT · no fire from this panel · unauthorized UAS only</div>
-    <div id="conn" class="link">connecting…</div>
-  </header>
-  <div class="grid">
-    <section class="card seeker" aria-label="Seeker image">
-      <div class="pip">
-        <div id="classBadge" class="badge unknown">CLASS —</div>
-        <div id="lockBadge" class="badge nolock">NO LOCK</div>
+  <div class="shell">
+    <header>
+      <div class="brand">
+        <div class="mark" aria-hidden="true"></div>
+        <h1>NYPD C-UAS</h1>
+        <button type="button" id="live-btn">LIVE</button>
+        <span class="mute">Map</span>
       </div>
-      <img id="seeker" alt="seeker image /cuas/seeker/image" src="/api/seeker.bmp" />
-      <div class="topic">topic <strong>/cuas/seeker/image</strong> (alias of /camera/image_raw)</div>
-    </section>
-    <section class="card" aria-label="HITL commands">
-      <h2>Designate · Arm · Abort</h2>
-      <label for="track">track_id</label>
-      <input id="track" type="number" min="1" value="42" />
-      <label for="classSel">designation class (engage only if UAS)</label>
-      <select id="classSel">
-        <option value="1" selected>1 UAS / drone</option>
-        <option value="0">0 unknown</option>
-        <option value="2">2 bird (no engage)</option>
-        <option value="3">3 friendly (no engage)</option>
-        <option value="4">4 person (inhibit)</option>
-      </select>
-      <label><input id="auth" type="checkbox" checked /> engage_authorized</label>
-      <div class="btns">
-        <button class="des" id="btnDes" type="button">DESIGNATE</button>
-        <button class="arm" id="btnArm" type="button">ARM / TAKEOFF</button>
-        <button class="abort" id="btnAbort" type="button">ABORT</button>
+      <div id="banner">NET/INERT — no EMP/HPM</div>
+      <div class="hdr-right">
+        <span id="source">connecting…</span>
+        <span id="clock">—</span>
       </div>
-      <div class="status" id="log">Ready. Designate a UAS track before arm. Abort is always live.</div>
-    </section>
-    <section class="card">
-      <h2>Lock quality · bird vs drone</h2>
-      <div class="qbar" title="SeekerMeasurement.quality 0..1"><div class="qfill" id="qfill"></div></div>
-      <div class="meta">
-        <div><span>quality</span> <strong id="qval">—</strong></div>
-        <div><span>label</span> <strong id="qlabel">—</strong></div>
-        <div><span>locked</span> <strong id="qlock">—</strong></div>
-        <div><span>NIS</span> <strong id="qnis">—</strong></div>
-        <div><span>mode</span> <strong id="qmode">—</strong></div>
-        <div><span>track</span> <strong id="qtid">—</strong></div>
-      </div>
-    </section>
-    <section class="card">
-      <h2>Inhibits / mode</h2>
-      <div class="lamps">
-        <div class="lamp" id="lp">PEOPLE</div>
-        <div class="lamp" id="lg">GROUND</div>
-        <div class="lamp" id="ls">SITE CLEAR</div>
-        <div class="lamp" id="le">EFFECTOR ARM</div>
-      </div>
-      <div class="status" id="reason"></div>
-    </section>
-    <footer>
-      Services <code>/cuas/ground/designate</code>, <code>/cuas/onboard/request_arm_takeoff</code>.
-      Abort publishes <code>/cuas/ground/operator_command</code> command=3.
-      No fire button. Bird class is no-TERMINAL / no-fire, not track-delete.
-    </footer>
+    </header>
+    <div class="body">
+      <nav class="rail" aria-label="Views">
+        <button type="button" title="Overview">▦</button>
+        <button type="button" title="Tracks">◎</button>
+        <button type="button" class="active" title="Map">◉</button>
+        <button type="button" title="Layers">☰</button>
+      </nav>
+      <aside class="tracks" aria-label="Tracks">
+        <div class="pane-h">
+          <div class="row-between">
+            <p class="title">Tracks</p>
+            <p class="mute" id="fleet-counts">2E · 1S</p>
+          </div>
+          <div class="search">
+            <span class="mute">⌕</span>
+            <input id="filter" placeholder="Filter callsign…" />
+          </div>
+          <label class="mock"><input type="checkbox" id="mock" /> mock</label>
+        </div>
+        <div class="scroll">
+          <p class="mute" style="margin: 0 0 6px 4px">Assumed Friend · grouped</p>
+          <div class="group">
+            <button type="button" class="group-h">
+              <span class="ico eagle">✈</span>
+              <span>EAGLE strike</span>
+              <span class="count" id="eagle-count" style="background:#00AA0022;color:var(--green)">2</span>
+            </button>
+            <div id="eagle-rows"></div>
+          </div>
+          <div class="group">
+            <button type="button" class="group-h">
+              <span class="ico scout">▦</span>
+              <span>SCOUT ISR</span>
+              <span class="count" id="scout-count" style="background:#0066FF22;color:var(--blue)">1</span>
+            </button>
+            <div id="scout-rows"></div>
+          </div>
+          <div class="group">
+            <button type="button" class="group-h">
+              <span class="ico radar">◎</span>
+              <span>Radar tracks</span>
+              <span class="count" id="radar-count" style="background:#FFD00022;color:var(--yellow)">3</span>
+            </button>
+            <div id="radar-rows"></div>
+          </div>
+        </div>
+        <div class="asset-card">
+          <div class="row-between">
+            <div>
+              <p class="title" id="sel-call">EAGLE-1</p>
+              <p class="mute" style="margin-top:4px">
+                <span id="sel-online">ONLINE</span> · <span id="sel-status">standby</span>
+                <span class="chip">Friendly</span>
+              </p>
+            </div>
+          </div>
+          <p class="lattice-label" style="margin-top:10px">Asset data</p>
+          <div class="kv">
+            <div><p class="mute">Altitude</p><p class="lattice-value" id="sel-alt">—</p></div>
+            <div><p class="mute">Heading</p><p class="lattice-value" id="sel-hdg">—</p></div>
+            <div><p class="mute">Speed</p><p class="lattice-value" id="sel-spd">—</p></div>
+            <div><p class="mute">Link</p><p class="lattice-value" id="sel-link">—</p></div>
+          </div>
+          <div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
+            <p class="mute">Location</p>
+            <p class="lattice-value" id="sel-lla">—</p>
+            <p class="mute" id="sel-mgrs">—</p>
+          </div>
+          <p class="meta" style="margin-top:8px">Selected <span id="selected">T42 (drone)</span></p>
+        </div>
+      </aside>
+      <main class="map-wrap" aria-label="Satellite map">
+        <div id="cop-map"></div>
+        <div class="map-hud top">
+          <div class="hud-card">SITE-1 · rural plot · 2 km ring</div>
+          <div class="hud-card">Anchored to <span id="hud-tgt">—</span></div>
+        </div>
+        <div class="map-hud bl">
+          <div class="hud-card">
+            <p class="mute">Speed / Alt</p>
+            <p class="big"><span id="hud-spd">0 km/h</span> · <span id="hud-alt">0 m</span></p>
+          </div>
+        </div>
+        <div class="footer-lla">
+          <span id="cursor-lla">41.39150° N  74.68720° W</span>
+          · <span id="cursor-mgrs">18T WL 00000 00000</span>
+        </div>
+        <div class="map-hud br">
+          <button type="button" class="zoom-btn" id="btn-frame" title="Frame">F</button>
+          <button type="button" class="zoom-btn" id="zoom-in">+</button>
+          <button type="button" class="zoom-btn" id="zoom-out">−</button>
+        </div>
+      </main>
+      <aside class="mission hitl" aria-label="Mission">
+        <div class="pane-h">
+          <div class="row-between">
+            <p class="title">Mission</p>
+            <span class="mute" id="phase">IDLE</span>
+          </div>
+        </div>
+        <div class="mission-scroll">
+          <div class="box">
+            <div class="row-between">
+              <p class="title" id="mission-title">Standby</p>
+              <span id="mission-state" class="mute">Idle</span>
+            </div>
+            <p class="mute" style="margin:8px 0 0">Designated <span id="desig">none</span></p>
+            <div id="mode" class="mode" style="margin-top:6px">IDLE</div>
+            <div class="mute" id="lockstate">NO LOCK</div>
+            <div class="bar"><div id="lockbar"></div></div>
+            <div class="meta">Q <span id="locktxt">0.00</span></div>
+          </div>
+          <div class="box">
+            <p class="title">Scout ISR</p>
+            <p class="mute" style="margin:4px 0 8px">seeker PIP · /cuas/seeker/image</p>
+            <img id="seeker-img" alt="Scout ISR seeker" />
+            <canvas id="pip" width="320" height="180"></canvas>
+          </div>
+          <div class="box">
+            <p class="title">Fire / arm</p>
+            <div class="lamps">
+              <div id="people" class="lamp">PEOPLE</div>
+              <div id="groundi" class="lamp">GROUND</div>
+              <div id="site" class="lamp">SITE</div>
+              <div id="deadman" class="lamp">DEAD-MAN</div>
+              <div id="abortlamp" class="lamp">ABORT</div>
+            </div>
+            <button id="btn-designate" type="button">DESIGNATE</button>
+            <button id="btn-arm" type="button">ARM</button>
+            <button id="btnFire" type="button">FIRE</button>
+            <button id="deadman-hold" type="button">HOLD DEAD-MAN</button>
+            <button id="btn-inhibit" type="button">INHIBIT</button>
+            <button id="btn-clear" type="button">CLEAR INHIBIT</button>
+            <button id="btn-abort" type="button">ABORT</button>
+            <p class="meta">Abort note: <span id="abortnote">—</span></p>
+            <div id="cmdlog">Designate a UAS track before arm. Fire is gated (lock + arm + drone). Abort is always live.</div>
+          </div>
+        </div>
+      </aside>
+    </div>
   </div>
-  <script>
-    const CLASS = { 0: ["UNKNOWN", "unknown"], 1: ["DRONE", "drone"], 2: ["BIRD", "bird"],
-                    3: ["FRIENDLY", "friendly"], 4: ["PERSON", "person"] };
-    const MODE = ["IDLE", "DESIGNATED", "MIDCOURSE", "COAST_UPLINK", "TERMINAL",
-                  "ENGAGE_WINDOW", "ABORT", "RTB", "COAST_SEEKER", "REACQUIRE"];
-    const $ = (id) => document.getElementById(id);
-    const log = (t) => { $("log").textContent = t; };
-
-    function setLamp(el, on, hot) {
-      el.classList.toggle("on", !!on && !hot);
-      el.classList.toggle("hot", !!hot);
-    }
-    function apply(s) {
-      const cls = CLASS[s.classification] || CLASS[0];
-      $("classBadge").textContent = cls[0];
-      $("classBadge").className = "badge " + cls[1];
-      $("qlabel").textContent = cls[0];
-      const locked = !!s.locked;
-      $("lockBadge").textContent = locked ? "LOCK" : "NO LOCK";
-      $("lockBadge").className = "badge " + (locked ? "lock" : "nolock");
-      const q = Number(s.quality) || 0;
-      $("qfill").style.width = Math.max(0, Math.min(1, q)) * 100 + "%";
-      $("qval").textContent = q.toFixed(2);
-      $("qlock").textContent = locked ? "true" : "false";
-      $("qnis").textContent = (s.nis == null) ? "—" : Number(s.nis).toFixed(2);
-      $("qmode").textContent = MODE[s.mode] || String(s.mode ?? "—");
-      $("qtid").textContent = s.track_id ?? "—";
-      setLamp($("lp"), !s.inhibit_people, !!s.inhibit_people);
-      setLamp($("lg"), !s.inhibit_ground, !!s.inhibit_ground);
-      setLamp($("ls"), !!s.site_clear, !s.site_clear);
-      setLamp($("le"), !!s.effector_arm, false);
-      $("reason").textContent = s.reason || "";
-      $("conn").textContent = s.mock ? "mock (no ROS)" : "live";
-    }
-    async function tick() {
-      try {
-        const r = await fetch("/api/status", { cache: "no-store" });
-        if (!r.ok) throw new Error("status " + r.status);
-        apply(await r.json());
-        $("seeker").src = "/api/seeker.bmp?t=" + Date.now();
-      } catch (e) {
-        $("conn").textContent = "offline — " + e.message;
-      }
-    }
-    async function post(path, body) {
-      const r = await fetch(path, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body)
-      });
-      const j = await r.json().catch(() => ({ ok: false, reason: r.statusText }));
-      log((j.ok ? "ok: " : "rejected: ") + (j.reason || JSON.stringify(j)));
-      return j;
-    }
-    $("btnDes").onclick = () => post("/api/designate", {
-      track_id: Number($("track").value),
-      classification: Number($("classSel").value),
-      engage_authorized: $("auth").checked
-    });
-    $("btnArm").onclick = () => post("/api/arm", { track_id: Number($("track").value) });
-    $("btnAbort").onclick = () => post("/api/abort", { track_id: Number($("track").value) });
-    tick();
-    setInterval(tick, 250);
-  </script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script type="module" src="./dist/app.js"></script>
 </body>
 </html>

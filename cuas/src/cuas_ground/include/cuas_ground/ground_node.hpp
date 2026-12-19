@@ -39,6 +39,7 @@ class GroundNode : public rclcpp::Node {
   void on_operator_topic(const cuas_msgs::msg::OperatorCommand::SharedPtr msg);
   void on_air_mode(const cuas_msgs::msg::MissionMode::SharedPtr msg);
   void on_seeker(const cuas_msgs::msg::SeekerMeasurement::SharedPtr msg);
+  void on_ownship(const cuas_msgs::msg::OwnshipState::SharedPtr msg);
   void tick();
   void maybe_auto();
   void publish_designation(const cuas::Designation& d);
@@ -73,6 +74,20 @@ class GroundNode : public rclcpp::Node {
   uint64_t seeker_track_id_{0};
   float seeker_az_{0.f};
   float seeker_el_{0.f};
+  bool effector_arm_{false};
+  bool fire_ok_{false};
+  bool ownship_valid_{false};
+  double own_n_{0.0};
+  double own_e_{0.0};
+  double own_d_{-2.0};
+  double own_vn_{0.0};
+  double own_ve_{0.0};
+  double own_vd_{0.0};
+  double own_yaw_{0.0};
+  double site_lat_{41.3915};
+  double site_lon_{-74.6872};
+  double site_ring_m_{2000.0};
+  std::string site_name_{"SITE-1"};
 
   rclcpp::Publisher<cuas_msgs::msg::TargetDesignation>::SharedPtr pub_des_;
   rclcpp::Publisher<cuas_msgs::msg::TrackUpdate>::SharedPtr pub_trk_;
@@ -88,6 +103,7 @@ class GroundNode : public rclcpp::Node {
   rclcpp::Subscription<cuas_msgs::msg::OperatorCommand>::SharedPtr sub_op_;
   rclcpp::Subscription<cuas_msgs::msg::MissionMode>::SharedPtr sub_mode_;
   rclcpp::Subscription<cuas_msgs::msg::SeekerMeasurement>::SharedPtr sub_seek_;
+  rclcpp::Subscription<cuas_msgs::msg::OwnshipState>::SharedPtr sub_own_;
   rclcpp::TimerBase::SharedPtr timer_;
   rclcpp::TimerBase::SharedPtr watchdog_timer_;
 };

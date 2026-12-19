@@ -49,20 +49,22 @@ class TestOperatorPanelAssets(unittest.TestCase):
     def test_html_controls(self) -> None:
         html = (OP / "operator_panel.html").read_text()
         for needle in (
+            "Tracks",
+            "EAGLE-1",
+            "SCOUT ISR",
+            "Mission",
             "DESIGNATE",
-            "ARM / TAKEOFF",
+            "ARM",
+            "FIRE",
             "ABORT",
+            "Scout ISR",
             "/cuas/seeker/image",
-            "Lock quality",
-            "BIRD",
-            "DRONE",
-            "/api/designate",
-            "/api/arm",
-            "/api/abort",
+            "Speed / Alt",
+            "btnFire",
+            "cursor-lla",
         ):
             self.assertIn(needle, html)
-        self.assertNotIn("btnFire", html)
-        self.assertNotIn("/api/fire", html)
+        self.assertIn("id=\"btnFire\"", html)
 
 
 class TestOperatorPanelHttp(unittest.TestCase):
@@ -83,6 +85,9 @@ class TestOperatorPanelHttp(unittest.TestCase):
                     time.sleep(0.05)
             self.assertIsNotNone(html)
             self.assertIn("DESIGNATE", html)
+            self.assertIn("Tracks", html)
+            self.assertIn("SCOUT ISR", html)
+            self.assertIn("btnFire", html)
             self.assertIn("/cuas/seeker/image", html)
 
             def post(path: str, body: dict) -> dict:
@@ -101,12 +106,16 @@ class TestOperatorPanelHttp(unittest.TestCase):
             self.assertTrue(des["ok"])
             arm = post("/api/arm", {"track_id": 7})
             self.assertTrue(arm["ok"])
+            fire_early = post("/api/fire", {"track_id": 7})
+            self.assertFalse(fire_early["ok"])
             abort = post("/api/abort", {"track_id": 7})
             self.assertTrue(abort["ok"])
             with urllib.request.urlopen("http://127.0.0.1:18088/api/status", timeout=1) as r:
                 status = json.loads(r.read().decode())
             self.assertEqual(status["mode"], 6)
             self.assertEqual(status["seeker_image_topic"], "/cuas/seeker/image")
+            self.assertIn("air_mode", status)
+            self.assertTrue(any(a.get("callsign") == "EAGLE-1" for a in status.get("assets") or []))
             with urllib.request.urlopen("http://127.0.0.1:18088/api/seeker.bmp", timeout=1) as r:
                 bmp = r.read()
             self.assertTrue(bmp.startswith(b"BM"))

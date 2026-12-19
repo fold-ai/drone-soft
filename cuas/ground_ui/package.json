@@ -1,8 +1,8 @@
 {
   "name": "cuas-ground-ui",
   "private": true,
-  "version": "0.1.0",
-  "description": "HITL operator shell for the NYPD C-UAS interceptor: seeker PIP, mode, lock quality, designate/arm/abort/inhibit. No EMP. No Ultralytics.",
+  "version": "0.2.0",
+  "description": "EAGLE-style COP for the NYPD C-UAS interceptor: tracks, satellite map, yellow ring, Fire/arm, Scout ISR. No EMP. No Ultralytics.",
   "scripts": {
     "start": "python3 -m http.server 4173 --bind 127.0.0.1",
     "check": "npx --yes typescript@5.6.3 -p tsconfig.json --noEmit",
