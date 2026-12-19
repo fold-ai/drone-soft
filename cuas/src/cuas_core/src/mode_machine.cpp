@@ -15,6 +15,12 @@ void ModeMachine::reset() {
 
 ModeOutput ModeMachine::step(const ModeInput& in) {
   ModeOutput o;
+  const bool flying = armed_ && mode_ != Mode::Idle && mode_ != Mode::Designated;
+  const bool seeker_acq = in.seeker_lock && !in.seeker_ambiguous && !in.class_person &&
+                          !in.class_bird && in.class_uas &&
+                          in.seeker_range_m <= cfg_.r_seeker_m &&
+                          in.seeker_range_m >= cfg_.r_seeker_min_m &&
+                          in.seeker_quality >= cfg_.min_seeker_quality;
   auto fill = [&](const char* reason) {
     o.mode = mode_;
     o.reason = reason;
@@ -24,7 +30,7 @@ ModeOutput ModeMachine::step(const ModeInput& in) {
     const bool coasting = mode_ == Mode::CoastUplink || mode_ == Mode::CoastSeeker ||
                           mode_ == Mode::Reacquire;
     o.arm_effector = (mode_ == Mode::Terminal || mode_ == Mode::EngageWindow) && !o.rtb;
-    o.fire_ok = (mode_ == Mode::EngageWindow) && !in.class_bird && !in.class_person &&
+    o.fire_ok = (mode_ == Mode::EngageWindow) && seeker_acq && !in.class_bird && !in.class_person &&
                 !in.seeker_ambiguous;
     if (cfg_.no_fire_if_coasting && coasting) {
       o.fire_ok = false;
@@ -38,13 +44,6 @@ ModeOutput ModeMachine::step(const ModeInput& in) {
     armed_ = true;
     return fill(why);
   };
-
-  const bool flying = armed_ && mode_ != Mode::Idle && mode_ != Mode::Designated;
-  const bool seeker_acq = in.seeker_lock && !in.seeker_ambiguous && !in.class_person &&
-                          !in.class_bird && in.class_uas &&
-                          in.seeker_range_m <= cfg_.r_seeker_m &&
-                          in.seeker_range_m >= cfg_.r_seeker_min_m &&
-                          in.seeker_quality >= cfg_.min_seeker_quality;
   const bool inhibit_clear = !in.inhibit_people && !in.inhibit_ground && !in.class_person;
   // Dual AND for MIDCOURSE→TERMINAL (architecture §2.2). Coast may still hand to seeker.
   const bool handover_ok = seeker_acq && in.capture_ok && in.class_uas && inhibit_clear &&
@@ -127,18 +126,18 @@ ModeOutput ModeMachine::step(const ModeInput& in) {
       return fill("coasting on predicted track");
 
     case Mode::Terminal:
+      if (!seeker_acq) {
+        mode_ = Mode::CoastSeeker;
+        seeker_coast_start_s_ = in.t_s;
+        return fill("seeker lost; COAST_SEEKER (no fire)");
+      }
       if (in_envelope) {
         mode_ = Mode::EngageWindow;
         return fill("terminal geometry inside disable envelope");
       }
-      if (seeker_acq) {
-        terminal_lost_start_s_ = -1.0;
-        seeker_coast_start_s_ = -1.0;
-        return fill("seeker-referenced TPN; uplink prior retained");
-      }
-      mode_ = Mode::CoastSeeker;
-      seeker_coast_start_s_ = in.t_s;
-      return fill("seeker lost; COAST_SEEKER (no fire)");
+      terminal_lost_start_s_ = -1.0;
+      seeker_coast_start_s_ = -1.0;
+      return fill("seeker-referenced TPN; uplink prior retained");
 
     case Mode::CoastSeeker:
       if (terminal_ready || seeker_acq) {
@@ -179,8 +178,13 @@ ModeOutput ModeMachine::step(const ModeInput& in) {
       if (in.inhibit_people || in.class_person || in.inhibit_ground) {
         return abort("inhibit during engage window");
       }
+      if (!seeker_acq) {
+        mode_ = Mode::CoastSeeker;
+        seeker_coast_start_s_ = in.t_s;
+        return fill("seeker lost in envelope; COAST_SEEKER (no fire)");
+      }
       if (!in_envelope) {
-        mode_ = seeker_acq ? Mode::Terminal : (in.uplink_fresh ? Mode::Midcourse : Mode::CoastUplink);
+        mode_ = Mode::Terminal;
         return fill("left disable envelope");
       }
       return fill("engage window; HITL fire still required");

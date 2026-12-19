@@ -183,6 +183,32 @@ TEST(ModeMachine, LostLockGoesCoastSeekerThenReacquire) {
   EXPECT_EQ(o.mode, Mode::Terminal);
 }
 
+TEST(ModeMachine, SeekerLostInEngageGoesCoastSeeker) {
+  ModeConfig cfg;
+  cfg.r_seeker_min_m = 1.0;
+  cfg.r_engage_m = 25.0;
+  ModeMachine mm(cfg);
+  auto in = base(0);
+  mm.step(in);
+  in.arm_takeoff_granted = true;
+  in.uplink_fresh = true;
+  mm.step(in);
+  in.seeker_lock = true;
+  in.seeker_range_m = 20.0;
+  in.seeker_quality = 0.9;
+  in.capture_ok = true;
+  in.predicted_miss_inside_envelope = true;
+  in.range_m = 20.0;
+  EXPECT_EQ(mm.step(in).mode, Mode::Terminal);
+  EXPECT_EQ(mm.step(in).mode, Mode::EngageWindow);
+  in.seeker_lock = false;
+  in.t_s = 1.0;
+  auto o = mm.step(in);
+  EXPECT_EQ(o.mode, Mode::CoastSeeker);
+  EXPECT_FALSE(o.fire_ok);
+  EXPECT_FALSE(o.arm_effector);
+}
+
 TEST(ModeMachine, BirdClassBlocksTerminal) {
   ModeConfig cfg;
   cfg.r_seeker_min_m = 1.0;
