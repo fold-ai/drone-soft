@@ -104,6 +104,24 @@ TEST(YoloxDecode, ChannelFirstAndPersonClass) {
   const auto dets = decode_yolox(t, lb, cfg);
   ASSERT_EQ(dets.size(), 1u);
   EXPECT_EQ(dets[0].class_id, 4);  // Person
+  EXPECT_NEAR(dets[0].p_person, 0.9f, 1e-5f);
+  EXPECT_NEAR(dets[0].p_bird, 0.1f, 1e-5f);
+}
+
+TEST(YoloxDecode, ProgramBirdClassHead) {
+  // Halmstad-style Program layout: 0=uas 1=bird 2=person. No Ultralytics.
+  const float data[8] = {50.f, 60.f, 20.f, 16.f, 1.f, 0.12f, 0.91f, 0.04f};
+  const int dims[2] = {8, 1};
+  const YoloxTensor t = yolox_tensor_from_shape(data, dims, 2);
+  YoloxConfig cfg;
+  cfg.class_layout = YoloxClassLayout::Program;
+  const Letterbox lb = make_letterbox(1280, 1280, 1280);
+  const auto dets = decode_yolox(t, lb, cfg);
+  ASSERT_EQ(dets.size(), 1u);
+  EXPECT_EQ(dets[0].class_id, 2);  // Bird
+  EXPECT_NEAR(dets[0].p_bird, 0.91f, 1e-5f);
+  EXPECT_NEAR(dets[0].p_uas, 0.12f, 1e-5f);
+  EXPECT_LT(dets[0].p_uas, 0.70f);
 }
 
 TEST(YoloxDecode, BelowConfDropped) {

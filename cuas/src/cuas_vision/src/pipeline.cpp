@@ -51,6 +51,7 @@ VisionPipeline::VisionPipeline(std::unique_ptr<Detector> det, PipelineConfig cfg
 void VisionPipeline::reset() {
   tracker_.reset();
   confirm_.reset();
+  discrim_.reset();
   have_last_ = false;
   last_meas_t_ = -1.0;
   last_good_ = {};
@@ -108,14 +109,30 @@ cuas::SeekerMeasurement VisionPipeline::process(const cv::Mat& bgr, double t_s,
   auto assoc = cuas::associate_to_uplink(dets, cue, cfg_.cam, cfg_.handover);
 
   bool box_ok = false;
+  cuas::BirdUasVerdict discrim{};
   if (assoc.ok) {
     box_ok = cfg_.lock.acceptAutoBox(
         assoc.det.class_id, static_cast<float>(assoc.det.score), static_cast<float>(assoc.det.w),
         static_cast<float>(assoc.det.h), src_w, src_h, static_cast<float>(cue.range_m),
         static_cast<float>(cfg_.cam.fx));
+    cuas::BirdUasObservation obs;
+    obs.t_s = t_s;
+    obs.u = assoc.det.u;
+    obs.v = assoc.det.v;
+    obs.w = assoc.det.w;
+    obs.h = assoc.det.h;
+    obs.range_m = cue.range_m;
+    obs.fx = cfg_.cam.fx;
+    obs.speed_mps = cue.speed_mps;
+    obs.class_id = assoc.det.class_id;
+    obs.class_score = assoc.det.class_score > 0.0 ? assoc.det.class_score : assoc.det.score;
+    obs.p_uas = assoc.det.p_uas;
+    obs.p_bird = assoc.det.p_bird;
+    obs.p_person = assoc.det.p_person;
+    discrim = discrim_.update(obs, cfg_.gates);
   }
 
-  confirm_.push(assoc.ok && !assoc.ambiguous && box_ok);
+  confirm_.push(assoc.ok && !assoc.ambiguous && box_ok && discrim.may_lock);
 
   m.ambiguous = assoc.ambiguous;
   m.confirm_hits = static_cast<uint8_t>(confirm_.hits());
@@ -130,11 +147,11 @@ cuas::SeekerMeasurement VisionPipeline::process(const cv::Mat& bgr, double t_s,
     m.bbox_v = assoc.det.v;
     m.bbox_w = assoc.det.w;
     m.bbox_h = assoc.det.h;
-    m.classification = static_cast<cuas::Classification>(assoc.det.class_id);
+    m.classification = discrim.fused_class;
     const double span = std::max(assoc.det.w, assoc.det.h);
     const double expected = cfg_.cam.fx * cfg_.gates.target_size_m_default / std::max(cue.range_m, 1.0);
     const double size_ratio = span / std::max(expected, 1.0);
-    const bool id_ok = m.classification == cuas::Classification::Uas;
+    const bool id_ok = discrim.may_lock && m.classification == cuas::Classification::Uas;
     m.quality = cuas::q_lock(assoc.det.score, assoc.nis, false, size_ratio, id_ok, cfg_.gates);
   } else if (assoc.ambiguous) {
     m.associated = false;
@@ -163,8 +180,8 @@ cuas::SeekerMeasurement VisionPipeline::process(const cv::Mat& bgr, double t_s,
   const bool envelope = cuas::vision_terminal_ok(m.associated, m.quality, m.range_m, cfg_.handover, &why);
   (void)why;
   const double q_min = std::max(static_cast<double>(cfg_.lock.lock_quality_min), cfg_.handover.min_quality);
-  m.locked = envelope && confirm_.confirmed() && !m.ambiguous && box_ok && m.quality >= q_min &&
-             m.classification == cuas::Classification::Uas;
+  m.locked = envelope && confirm_.confirmed() && !m.ambiguous && box_ok && discrim.may_lock &&
+             m.quality >= q_min && m.classification == cuas::Classification::Uas;
 
   if (assoc.ok && box_ok) {
     last_good_ = m;

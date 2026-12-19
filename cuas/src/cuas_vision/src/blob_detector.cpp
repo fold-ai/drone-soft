@@ -40,6 +40,9 @@ std::vector<cuas::ImageDetection> BlobUasDetector::detect(const cv::Mat& bgr) {
     const bool elongated = aspect > 2.15 || aspect < (1.0 / 2.15);
     d.class_id = static_cast<uint8_t>(elongated ? cuas::Classification::Bird : cuas::Classification::Uas);
     d.class_score = d.score;
+    d.p_uas = d.score;
+    d.p_bird = 0.0;
+    d.p_person = 0.0;
     out.push_back(d);
   }
   return out;

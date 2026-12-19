@@ -67,7 +67,15 @@ struct HandoverGates {
   double px_min_classify = 15.0;
   double px_vs_range_ratio_min = 0.40;
   double px_vs_range_ratio_max = 2.5;
-  double target_size_m_default = 1.50;  // Group 1–2 UAS, not bird-size 0.4 m
+  /// Group 1/2 lock window: 1×1 m to ~3×3 m (not bird-size 0.4 m).
+  double target_size_m_min = 1.0;
+  double target_size_m_max = 3.0;
+  double target_size_m_default = 2.0;
+  double aspect_max = 2.5;
+  double smoothness_min = 0.45;
+  double speed_mps_max = 45.0;
+  double kinematics_min = 0.50;
+  double discrim_fused_min = 0.55;
 
   double sat_pix_frac_inhibit = 0.15;
   double blob_max_in_cue_gate = 1.0;

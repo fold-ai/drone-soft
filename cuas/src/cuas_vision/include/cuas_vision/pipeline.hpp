@@ -1,5 +1,6 @@
 #pragma once
 
+#include "cuas_core/bird_uas_discrim.hpp"
 #include "cuas_core/handover_gates.hpp"
 #include "cuas_core/lock_acceptance.hpp"
 #include "cuas_core/vision_assoc.hpp"
@@ -37,6 +38,7 @@ class VisionPipeline {
   PipelineConfig cfg_;
   OcSort tracker_;
   cuas::MnConfirm confirm_;
+  cuas::BirdUasDiscrim discrim_;
   double last_az_ = 0, last_el_ = 0, last_t_ = -1.0;
   bool have_last_ = false;
   double last_meas_t_ = -1.0;

@@ -48,6 +48,9 @@ struct YoloxBox {
   float h = 0.f;
   float score = 0.f;
   uint8_t class_id = 1;  // cuas::Classification::Uas
+  float p_uas = 0.f;
+  float p_bird = 0.f;
+  float p_person = 0.f;
 };
 
 struct YoloxTensor {

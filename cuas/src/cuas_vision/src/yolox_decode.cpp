@@ -215,6 +215,30 @@ std::vector<YoloxBox> decode_yolox(const YoloxTensor& t, const Letterbox& lb, co
     }
     box.score = score;
     box.class_id = map_yolox_class(best_k, cfg.class_layout);
+    box.p_uas = 0.f;
+    box.p_bird = 0.f;
+    box.p_person = 0.f;
+    if (cfg.class_layout == YoloxClassLayout::Program) {
+      auto cls = [&](int idx) -> float {
+        const int k = cls0 + idx;
+        return k < t.c ? obj * at(t, i, k) : 0.f;
+      };
+      box.p_uas = cls(0);
+      box.p_bird = cls(1);
+      box.p_person = cls(2);
+    } else {
+      for (int k = cls0; k < t.c; ++k) {
+        const float s = obj * at(t, i, k);
+        const int idx = k - cls0;
+        if (idx == 0) {
+          box.p_person += s;
+        } else if (idx == 14) {
+          box.p_bird += s;
+        } else {
+          box.p_uas = std::max(box.p_uas, s);
+        }
+      }
+    }
     cand.push_back(box);
   }
   return nms_class_aware(std::move(cand), cfg.nms_iou, cfg.max_dets);

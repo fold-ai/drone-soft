@@ -17,6 +17,14 @@ void sil_lock_gates(PipelineConfig* cfg) {
   cfg->lock.lock_quality_min = 0.15f;
   cfg->lock.associate_conf_min = 0.10f;
   cfg->lock.enforce_size_class = false;
+  // Blob SIL may be 0.4–1.0 m. Production discrim is 1–3 m Group 1/2.
+  cfg->gates.target_size_m_min = 0.15;
+  cfg->gates.target_size_m_max = 8.0;
+  cfg->gates.target_size_m_default = 0.40;
+  cfg->gates.aspect_max = 8.0;
+  cfg->gates.smoothness_min = 0.20;
+  cfg->gates.kinematics_min = 0.20;
+  cfg->gates.discrim_fused_min = 0.20;
 }
 
 class FakeDetector final : public Detector {
@@ -419,4 +427,90 @@ TEST(VisionPipeline, FovExitThenYawBackReacquire) {
     back = back || pipe.process(scene.render(own, tgt, true), t, cue, true).locked;
   }
   EXPECT_TRUE(back);
+}
+
+TEST(VisionPipeline, TwoMeterClassHeadLocksJerkyAndBirdScoreDoNot) {
+  const auto cam = CameraModel::from_fov(640, 480, 0.35, 0.26);
+  auto make_cfg = [&]() {
+    PipelineConfig cfg;
+    cfg.cam = cam;
+    cfg.handover.r_seeker_m = 400.0;
+    cfg.handover.min_range_m = 25.0;
+    cfg.handover.min_quality = 0.2;
+    cfg.handover.los_gate_rad = 0.08;
+    cfg.handover.sigma_px = 16.0;
+    cfg.gates.track_confirm_m = 3;
+    cfg.gates.track_confirm_n = 5;
+    cfg.gates.q_lock_min = 0.2;
+    cfg.gates.target_size_m_min = 1.0;
+    cfg.gates.target_size_m_max = 3.0;
+    cfg.gates.target_size_m_default = 2.0;
+    cfg.lock.min_conf = 0.15f;
+    cfg.lock.min_box_area_px = 4.f;
+    cfg.lock.min_box_side_px = 2.f;
+    cfg.lock.lock_quality_min = 0.15f;
+    cfg.lock.associate_conf_min = 0.10f;
+    return cfg;
+  };
+
+  Ownship own;
+  own.valid = true;
+  own.state.p = {0, 0, -20};
+  KinematicState tgt;
+  tgt.p = {80, 0, -20};
+  tgt.v = {-8, 0, 0};
+  const auto cue = predict_los(own, tgt, 21);
+  const double span = cam.fx * 2.0 / std::max(cue.range_m, 1.0);
+  cv::Mat img(cam.height, cam.width, CV_8UC3, cv::Scalar(200, 200, 200));
+
+  auto fake = std::make_unique<FakeDetector>();
+  FakeDetector* raw = fake.get();
+  VisionPipeline pipe(std::move(fake), make_cfg());
+  ImageDetection d;
+  cam.project(0.0, 0.0, d.u, d.v);
+  d.w = d.h = span;
+  d.score = 0.95;
+  d.class_id = static_cast<uint8_t>(Classification::Uas);
+  d.class_score = 0.95;
+  d.p_uas = 0.90;
+  d.p_bird = 0.08;
+  raw->next = {d};
+  bool locked = false;
+  for (int i = 0; i < 10; ++i) {
+    locked = locked || pipe.process(img, 0.025 * i, cue, true).locked;
+  }
+  EXPECT_TRUE(locked);
+
+  pipe.reset();
+  d.p_uas = 0.55;
+  d.p_bird = 0.40;  // Anti-UAV/Halmstad class head: bird mass above 0.30
+  raw->next = {d};
+  bool bird_score = false;
+  for (int i = 0; i < 12; ++i) {
+    bird_score = bird_score || pipe.process(img, 1.0 + 0.025 * i, cue, true).locked;
+  }
+  EXPECT_FALSE(bird_score);
+
+  pipe.reset();
+  d.p_uas = 0.90;
+  d.p_bird = 0.08;
+  bool jerky = false;
+  for (int i = 0; i < 12; ++i) {
+    ImageDetection j = d;
+    j.u += (i % 2 == 0) ? 18.0 : -18.0;
+    j.v += (i % 2 == 0) ? -18.0 : 18.0;
+    raw->next = {j};
+    jerky = jerky || pipe.process(img, 2.0 + 0.025 * i, cue, true).locked;
+  }
+  EXPECT_FALSE(jerky);
+
+  pipe.reset();
+  d.w = cam.fx * 3.0 / std::max(cue.range_m, 1.0);
+  d.h = d.w / 7.0;  // gliding-bird aspect
+  raw->next = {d};
+  bool elongated = false;
+  for (int i = 0; i < 12; ++i) {
+    elongated = elongated || pipe.process(img, 3.0 + 0.025 * i, cue, true).locked;
+  }
+  EXPECT_FALSE(elongated);
 }

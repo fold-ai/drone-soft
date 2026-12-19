@@ -17,6 +17,9 @@ TEST(HandoverGates, DefaultsMatchV1Yaml) {
   EXPECT_DOUBLE_EQ(g.r_seeker_lock_m, 400.0);
   EXPECT_DOUBLE_EQ(g.r_seeker_min_m, 25.0);
   EXPECT_TRUE(g.no_fire_if_coasting);
+  EXPECT_DOUBLE_EQ(g.target_size_m_min, 1.0);
+  EXPECT_DOUBLE_EQ(g.target_size_m_max, 3.0);
+  EXPECT_DOUBLE_EQ(g.target_size_m_default, 2.0);
 }
 
 TEST(MnConfirm, ThreeOfFive) {

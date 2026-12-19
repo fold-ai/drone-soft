@@ -50,6 +50,7 @@ PredLos predict_los(const Ownship& own, const KinematicState& tgt, uint64_t trac
   }
   az_el_from_los(r, p.az_rad, p.el_rad);
   p.closing_mps = closing_speed(r, vr);
+  p.speed_mps = tgt.v.norm();
   p.track_id = track_id;
   p.yaw_rad = own.yaw_rad;
   p.valid = true;

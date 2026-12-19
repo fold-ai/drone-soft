@@ -54,6 +54,9 @@ inline std::vector<cuas::ImageDetection> yolox_boxes_to_dets(const std::vector<Y
     d.score = b.score;
     d.class_id = b.class_id;
     d.class_score = b.score;
+    d.p_uas = b.p_uas;
+    d.p_bird = b.p_bird;
+    d.p_person = b.p_person;
     out.push_back(d);
   }
   return out;

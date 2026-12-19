@@ -39,6 +39,9 @@ struct ImageDetection {
   double score = 0.0;
   uint8_t class_id = 1;  // Classification: 1=Uas, 0=Unknown, 2=Bird, 4=Person
   double class_score = 0.0;
+  double p_uas = 0.0;
+  double p_bird = 0.0;
+  double p_person = 0.0;
 };
 
 struct PredLos {
@@ -49,6 +52,7 @@ struct PredLos {
   double range_m = 0.0;
   double closing_mps = 0.0;
   double yaw_rad = 0.0;  // ownship yaw for camera boresight
+  double speed_mps = 0.0;  // |v| of designated target (uplink), not closing
 };
 
 PredLos predict_los(const Ownship& own, const KinematicState& tgt, uint64_t track_id);

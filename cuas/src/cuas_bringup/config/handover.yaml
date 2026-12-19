@@ -45,6 +45,16 @@ handover:
   class_uas_min: 0.70
   class_bird_max: 0.30
   class_unknown_block_fire: true
+  # Group 1/2: 1×1 m to ~3×3 m. Kinematic SIL (no wingbeat): size, aspect, smoothness.
+  # Class head: Halmstad/Anti-UAV uas|bird|person. No Ultralytics.
+  target_size_m_min: 1.0
+  target_size_m_max: 3.0
+  target_size_m_default: 2.0
+  aspect_max: 2.5
+  smoothness_min: 0.45
+  speed_mps_max: 45.0
+  kinematics_min: 0.50
+  discrim_fused_min: 0.55
   person_class_inhibit: true
   pipeline_lead_s: 0.08
   fov_az_rad: 1.745
