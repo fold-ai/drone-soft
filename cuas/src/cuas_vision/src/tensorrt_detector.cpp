@@ -1,3 +1,6 @@
+// Runtime pattern from drone-soft vision/detect/src/trt_engine.cpp (deserialize,
+// TRT 8 enqueueV2 / TRT 10 enqueueV3). Preprocess is detector.cpp letterbox+NMS
+// in yolox_decode / yolox_preprocess — not Ultralytics, not yolov8n.pt.
 #include "cuas_vision/detector.hpp"
 #include "cuas_vision/yolox_preprocess.hpp"
 
@@ -130,7 +133,7 @@ class TensorRtYoloxDetector final : public Detector {
     if (!ok_ || bgr.empty() || !context_) {
       return {};
     }
-    const Letterbox lb = make_letterbox(bgr.cols, bgr.rows, cfg_.imgsz);
+    const Letterbox lb = make_letterbox(bgr.cols, bgr.rows, cfg_.imgsz, cfg_.letterbox_style);
     const cv::Mat canvas = letterbox_bgr(bgr, lb, cfg_.pad_value);
     std::vector<float> nchw;
     canvas_bgr_to_nchw_rgb(canvas, cfg_.input_scale, &nchw);

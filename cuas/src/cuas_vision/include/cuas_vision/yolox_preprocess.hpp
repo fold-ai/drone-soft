@@ -17,8 +17,8 @@ inline cv::Mat letterbox_bgr(const cv::Mat& bgr, const Letterbox& lb, int pad_va
   }
   cv::Mat resized;
   cv::resize(bgr, resized, {lb.resized_w, lb.resized_h}, 0, 0, cv::INTER_LINEAR);
-  const int x = std::clamp(lb.pad_x, 0, std::max(0, lb.imgsz - 1));
-  const int y = std::clamp(lb.pad_y, 0, std::max(0, lb.imgsz - 1));
+  const int x = std::clamp(static_cast<int>(lb.pad_x), 0, std::max(0, lb.imgsz - 1));
+  const int y = std::clamp(static_cast<int>(lb.pad_y), 0, std::max(0, lb.imgsz - 1));
   const int w = std::min(lb.resized_w, lb.imgsz - x);
   const int h = std::min(lb.resized_h, lb.imgsz - y);
   if (w > 0 && h > 0) {

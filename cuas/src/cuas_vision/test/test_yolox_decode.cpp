@@ -5,25 +5,39 @@
 
 using namespace cuas_vision;
 
-TEST(YoloxLetterbox, TopLeftScale1280) {
-  const Letterbox lb = make_letterbox(1920, 1080, 1280);
+TEST(YoloxLetterbox, CenterMatchesDetectCpp) {
+  // vision/detect/src/detector.cpp: pad = 0.5 * (dst - scaled)
+  const Letterbox lb = make_letterbox(1920, 1080, 1280, LetterboxStyle::Center);
   EXPECT_NEAR(lb.scale, 1280.0f / 1920.0f, 1e-5f);
   EXPECT_EQ(lb.resized_w, 1280);
   EXPECT_EQ(lb.resized_h, 720);
-  EXPECT_EQ(lb.pad_x, 0);
-  EXPECT_EQ(lb.pad_y, 0);
+  EXPECT_NEAR(lb.pad_x, 0.f, 1e-3f);
+  EXPECT_NEAR(lb.pad_y, 0.5f * (1280.f - 720.f), 1e-3f);
 }
 
-TEST(YoloxLetterbox, UnletterboxInverts) {
-  const Letterbox lb = make_letterbox(640, 480, 1280);
+TEST(YoloxLetterbox, TopLeftMegvii) {
+  const Letterbox lb = make_letterbox(1920, 1080, 1280, LetterboxStyle::TopLeft);
+  EXPECT_EQ(lb.resized_w, 1280);
+  EXPECT_EQ(lb.resized_h, 720);
+  EXPECT_NEAR(lb.pad_x, 0.f, 1e-3f);
+  EXPECT_NEAR(lb.pad_y, 0.f, 1e-3f);
+}
+
+TEST(YoloxLetterbox, UnletterboxInvertsCenter) {
+  const Letterbox lb = make_letterbox(640, 480, 1280, LetterboxStyle::Center);
   YoloxBox box;
-  const float cx = 100.f * lb.scale;
-  const float cy = 80.f * lb.scale;
+  const float cx = 100.f * lb.scale + lb.pad_x;
+  const float cy = 80.f * lb.scale + lb.pad_y;
   unletterbox_cxcywh(lb, cx, cy, 20.f * lb.scale, 10.f * lb.scale, &box);
   EXPECT_NEAR(box.u, 100.f, 0.6f);
   EXPECT_NEAR(box.v, 80.f, 0.6f);
   EXPECT_NEAR(box.w, 20.f, 0.6f);
   EXPECT_NEAR(box.h, 10.f, 0.6f);
+}
+
+TEST(YoloxNms, XywhMatchesDetectCpp) {
+  EXPECT_GT(box_iou_xywh(0, 0, 10, 10, 1, 1, 10, 10), 0.5f);
+  EXPECT_NEAR(box_iou_xywh(0, 0, 10, 10, 20, 20, 5, 5), 0.f, 1e-6f);
 }
 
 TEST(YoloxClassMap, ProgramAndCoco) {

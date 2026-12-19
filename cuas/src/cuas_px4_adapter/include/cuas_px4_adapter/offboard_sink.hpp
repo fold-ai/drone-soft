@@ -12,6 +12,7 @@ namespace cuas_px4_adapter {
 /// SIL sink: point-mass from OffboardSetpoint.
 /// Flight: replace with uXRCE-DDS (px4_msgs TrajectorySetpoint), not MAVROS.
 /// Terminal: acceleration-only (NaN p/v). Heartbeat ~10 Hz, setpoints ~50 Hz.
+/// Do not send ArduPlane GUIDED attitude from image_homing.cpp.
 class OffboardSink : public rclcpp::Node {
  public:
   explicit OffboardSink(const rclcpp::NodeOptions& options = rclcpp::NodeOptions());

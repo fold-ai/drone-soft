@@ -12,27 +12,33 @@ enum class YoloxClassLayout : uint8_t {
   Coco = 1,     // 0=Person, 14=Bird, else Uas
 };
 
+/// Center = drone-soft `vision/detect/src/detector.cpp` (first-party, tested).
+/// TopLeft = native Megvii YOLOX export.
+enum class LetterboxStyle : uint8_t { Center = 0, TopLeft = 1 };
+
 struct YoloxConfig {
   int imgsz = 1280;
   float conf_thresh = 0.25f;
-  float nms_iou = 0.65f;
+  float nms_iou = 0.45f;  // detector.cpp nms_iou_
   YoloxClassLayout class_layout = YoloxClassLayout::Program;
-  /// Megvii YOLOX uses 0–255 (`input_scale=1`). Not Ultralytics 1/255.
-  float input_scale = 1.0f;
+  /// First-party detector.cpp uses RGB /255. Native Megvii YOLOX is 0–255.
+  float input_scale = 1.0f / 255.0f;
   int pad_value = 114;
-  int max_dets = 64;
+  int max_dets = 32;  // detector.cpp MAX_DET
+  LetterboxStyle letterbox_style = LetterboxStyle::Center;
 };
 
-/// Megvii YOLOX letterbox: uniform scale, pad 114, content at **top-left** (not center).
+/// Uniform scale, pad 114. Center matches drone-soft letterbox+NMS.
 struct Letterbox {
   int imgsz = 1280;
   int src_w = 0;
   int src_h = 0;
   float scale = 1.0f;
-  int pad_x = 0;
-  int pad_y = 0;
+  float pad_x = 0.f;
+  float pad_y = 0.f;
   int resized_w = 0;
   int resized_h = 0;
+  LetterboxStyle style = LetterboxStyle::Center;
 };
 
 struct YoloxBox {
@@ -51,7 +57,11 @@ struct YoloxTensor {
   bool channel_first = false;
 };
 
-Letterbox make_letterbox(int src_w, int src_h, int imgsz);
+Letterbox make_letterbox(int src_w, int src_h, int imgsz,
+                         LetterboxStyle style = LetterboxStyle::Center);
+
+/// Top-left xywh IoU — same formula as vision/detect/src/detector.cpp.
+float box_iou_xywh(float ax, float ay, float aw, float ah, float bx, float by, float bw, float bh);
 
 void unletterbox_cxcywh(const Letterbox& lb, float cx, float cy, float w, float h, YoloxBox* out);
 

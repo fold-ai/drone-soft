@@ -6,9 +6,9 @@ Apache-2.0 **Megvii YOLOX** (or original RT-DETR). **Not** Ultralytics YOLO11/26
 
 | Item | Value |
 | --- | --- |
-| Input | NCHW RGB, Megvii letterbox (top-left, pad 114), `imgsz=1280`, **0–255** |
+| Input | NCHW RGB, **center** letterbox (drone-soft `detector.cpp`, pad 114), `imgsz=1280`, **RGB/255**. Native Megvii top-left 0–255 is `letterbox_style:=topleft input_scale:=1.0` |
 | Precision | TensorRT **FP16** (I/O may still be FP32) |
-| Output | Decoded `cx,cy,w,h,obj,cls…` then CPU NMS |
+| Output | Decoded `cx,cy,w,h,obj,cls…` then CPU NMS (`nms_iou=0.45`, `max_dets=32`) |
 | Classes | Program: `0=Uas, 1=Bird, 2=Person`. COCO SIL fallback only |
 | Engine portability | **None.** Build on the Orin that flies. x86 `.engine` is SIL-only |
 
@@ -29,9 +29,10 @@ Copy the **ONNX** to the Orin. Do not copy an x86 `.engine`.
 ## Build engine (on Orin)
 
 ```bash
-python3 tools/build_yolox_engine.py \
+python3 cuas/tools/build_tensorrt_engine.py \
   --onnx yolox_s_1280.onnx \
   --engine /opt/cuas/yolox_s_1280.fp16.engine
+# alias: cuas/tools/build_yolox_engine.py (same flags)
 ```
 
 `trtexec --fp16` only. No EfficientNMS plugin. SIL x86: add `--allow-x86-sil` and never ship that file.

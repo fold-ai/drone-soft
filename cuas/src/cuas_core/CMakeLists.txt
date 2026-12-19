@@ -60,6 +60,8 @@ if(BUILD_TESTING)
   target_link_libraries(test_vision_assoc cuas_core)
   ament_add_gtest(test_handover_gates test/test_handover_gates.cpp)
   target_link_libraries(test_handover_gates cuas_core)
+  ament_add_gtest(test_lock_acceptance test/test_lock_acceptance.cpp)
+  target_link_libraries(test_lock_acceptance cuas_core)
 endif()
 
 ament_package()

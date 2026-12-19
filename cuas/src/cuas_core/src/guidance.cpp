@@ -82,6 +82,7 @@ GuidanceCommand compute_guidance(const Ownship& own, const FusionOutput& tgt,
   const bool term = terminal_like(mode) && seeker && seeker->associated;
 
   if (term) {
+    // Seeker-referenced TPN. Do not map pixel offset → bank/pitch (image_homing GUIDED).
     const Vec3 los = los_from_az_el(seeker->az_rad, seeker->el_rad);
     const double R = std::max(tgt.range_m, 1.0);  // fused uplink range, not monocular
     r = los * R;

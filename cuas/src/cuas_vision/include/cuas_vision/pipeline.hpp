@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cuas_core/handover_gates.hpp"
+#include "cuas_core/lock_acceptance.hpp"
 #include "cuas_core/vision_assoc.hpp"
 #include "cuas_vision/detector.hpp"
 #include "cuas_vision/ocsort.hpp"
@@ -14,6 +15,8 @@ struct PipelineConfig {
   cuas::CameraModel cam;
   cuas::HandoverConfig handover;
   cuas::HandoverGates gates;
+  /// Ported from drone-soft tracking/class_map LockAcceptance (UAS/bird/person IDs).
+  cuas::LockAcceptance lock;
   double wingspan_m = 0.40;
   bool dnn_idle_in_midcourse = true;
 };
@@ -36,6 +39,8 @@ class VisionPipeline {
   cuas::MnConfirm confirm_;
   double last_az_ = 0, last_el_ = 0, last_t_ = -1.0;
   bool have_last_ = false;
+  double last_meas_t_ = -1.0;
+  cuas::SeekerMeasurement last_good_{};
 };
 
 }  // namespace cuas_vision

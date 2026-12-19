@@ -36,6 +36,7 @@ OffboardSink::OffboardSink(const rclcpp::NodeOptions& options)
 
 void OffboardSink::on_setpoint(const cuas_msgs::msg::OffboardSetpoint::SharedPtr msg) {
   // Contract: uXRCE-DDS TrajectorySetpoint. Mid-course p+v+accel FF; terminal accel-only (NaN p/v).
+  // Not ArduPilot GUIDED IBVS (image_homing bank/pitch).
   accel_only_ = msg->acceleration_valid && !msg->position_valid && !msg->velocity_valid;
   if (msg->velocity_valid && std::isfinite(msg->velocity[0])) {
     v_cmd_ = {msg->velocity[0], msg->velocity[1], msg->velocity[2]};

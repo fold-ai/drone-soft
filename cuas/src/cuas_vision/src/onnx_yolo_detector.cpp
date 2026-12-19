@@ -43,10 +43,10 @@ std::vector<cuas::ImageDetection> OnnxYoloDetector::detect(const cv::Mat& bgr) {
   if (!ok_ || bgr.empty()) {
     return {};
   }
-  const Letterbox lb = make_letterbox(bgr.cols, bgr.rows, cfg_.imgsz);
+  const Letterbox lb = make_letterbox(bgr.cols, bgr.rows, cfg_.imgsz, cfg_.letterbox_style);
   const cv::Mat canvas = letterbox_bgr(bgr, lb, cfg_.pad_value);
   cv::Mat blob;
-  // swapRB: BGR→RGB. scale = Megvii 0–255 by default (input_scale=1).
+  // swapRB: BGR→RGB. Default scale matches vision/detect detector.cpp (/255).
   cv::dnn::blobFromImage(canvas, blob, cfg_.input_scale, cv::Size(cfg_.imgsz, cfg_.imgsz),
                          cv::Scalar(), true, false);
   net_.setInput(blob);

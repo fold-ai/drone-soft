@@ -15,11 +15,12 @@ float at(const YoloxTensor& t, int pred, int attr) {
 
 }  // namespace
 
-Letterbox make_letterbox(int src_w, int src_h, int imgsz) {
+Letterbox make_letterbox(int src_w, int src_h, int imgsz, LetterboxStyle style) {
   Letterbox lb;
   lb.imgsz = imgsz;
   lb.src_w = src_w;
   lb.src_h = src_h;
+  lb.style = style;
   if (src_w <= 0 || src_h <= 0 || imgsz <= 0) {
     return lb;
   }
@@ -27,25 +28,46 @@ Letterbox make_letterbox(int src_w, int src_h, int imgsz) {
                       static_cast<float>(imgsz) / static_cast<float>(src_h));
   lb.resized_w = std::max(1, static_cast<int>(std::round(static_cast<float>(src_w) * lb.scale)));
   lb.resized_h = std::max(1, static_cast<int>(std::round(static_cast<float>(src_h) * lb.scale)));
-  lb.pad_x = 0;
-  lb.pad_y = 0;
+  if (style == LetterboxStyle::Center) {
+    // vision/detect/src/detector.cpp: pad_x = 0.5f * (dst - scaled)
+    lb.pad_x = 0.5f * static_cast<float>(imgsz - lb.resized_w);
+    lb.pad_y = 0.5f * static_cast<float>(imgsz - lb.resized_h);
+  } else {
+    lb.pad_x = 0.f;
+    lb.pad_y = 0.f;
+  }
   return lb;
+}
+
+float box_iou_xywh(float ax, float ay, float aw, float ah, float bx, float by, float bw, float bh) {
+  const float x1 = std::max(ax, bx);
+  const float y1 = std::max(ay, by);
+  const float x2 = std::min(ax + aw, bx + bw);
+  const float y2 = std::min(ay + ah, by + bh);
+  const float intersection = std::max(0.0f, x2 - x1) * std::max(0.0f, y2 - y1);
+  const float total = aw * ah + bw * bh - intersection;
+  return total > 0.0f ? intersection / total : 0.0f;
 }
 
 void unletterbox_cxcywh(const Letterbox& lb, float cx, float cy, float w, float h, YoloxBox* out) {
   if (!out || lb.scale <= 0.f) {
     return;
   }
-  const float x = (cx - 0.5f * w - static_cast<float>(lb.pad_x)) / lb.scale;
-  const float y = (cy - 0.5f * h - static_cast<float>(lb.pad_y)) / lb.scale;
-  const float bw = w / lb.scale;
-  const float bh = h / lb.scale;
+  // detector.cpp: x = (cx - 0.5f * width - pad_x) / scale  (full-sensor xywh, not normalized)
+  float x = (cx - 0.5f * w - lb.pad_x) / lb.scale;
+  float y = (cy - 0.5f * h - lb.pad_y) / lb.scale;
+  float bw = w / lb.scale;
+  float bh = h / lb.scale;
   const float src_w = static_cast<float>(std::max(1, lb.src_w));
   const float src_h = static_cast<float>(std::max(1, lb.src_h));
-  out->u = std::clamp(x + 0.5f * bw, 0.f, src_w);
-  out->v = std::clamp(y + 0.5f * bh, 0.f, src_h);
-  out->w = std::clamp(bw, 0.f, src_w);
-  out->h = std::clamp(bh, 0.f, src_h);
+  x = std::clamp(x, 0.f, src_w);
+  y = std::clamp(y, 0.f, src_h);
+  bw = std::clamp(bw, 0.f, src_w - x);
+  bh = std::clamp(bh, 0.f, src_h - y);
+  out->u = x + 0.5f * bw;
+  out->v = y + 0.5f * bh;
+  out->w = bw;
+  out->h = bh;
 }
 
 uint8_t map_yolox_class(int class_index, YoloxClassLayout layout) {
@@ -80,23 +102,8 @@ uint8_t map_yolox_class(int class_index, YoloxClassLayout layout) {
 }
 
 float box_iou_cxcywh(const YoloxBox& a, const YoloxBox& b) {
-  const float ax0 = a.u - 0.5f * a.w;
-  const float ay0 = a.v - 0.5f * a.h;
-  const float ax1 = a.u + 0.5f * a.w;
-  const float ay1 = a.v + 0.5f * a.h;
-  const float bx0 = b.u - 0.5f * b.w;
-  const float by0 = b.v - 0.5f * b.h;
-  const float bx1 = b.u + 0.5f * b.w;
-  const float by1 = b.v + 0.5f * b.h;
-  const float ix0 = std::max(ax0, bx0);
-  const float iy0 = std::max(ay0, by0);
-  const float ix1 = std::min(ax1, bx1);
-  const float iy1 = std::min(ay1, by1);
-  const float iw = std::max(0.f, ix1 - ix0);
-  const float ih = std::max(0.f, iy1 - iy0);
-  const float inter = iw * ih;
-  const float uni = std::max(1e-6f, a.w * a.h + b.w * b.h - inter);
-  return inter / uni;
+  return box_iou_xywh(a.u - 0.5f * a.w, a.v - 0.5f * a.h, a.w, a.h,
+                      b.u - 0.5f * b.w, b.v - 0.5f * b.h, b.w, b.h);
 }
 
 std::vector<YoloxBox> nms_class_aware(std::vector<YoloxBox> dets, float iou_thresh, int max_dets) {

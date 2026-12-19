@@ -17,8 +17,10 @@ VisionNode::VisionNode(const rclcpp::NodeOptions& options) : rclcpp::Node("cuas_
   declare_parameter("dnn_idle_in_midcourse", true);
   declare_parameter("engine_imgsz", 1280);  // TensorRT FP16 contract
   declare_parameter("conf_thresh", 0.25);
-  declare_parameter("nms_iou", 0.65);
+  declare_parameter("nms_iou", 0.45);  // vision/detect/src/detector.cpp
   declare_parameter("class_layout", std::string("program"));  // program | coco
+  declare_parameter("letterbox_style", std::string("center"));  // center = detector.cpp; topleft = Megvii
+  declare_parameter("input_scale", 1.0 / 255.0);  // detector.cpp RGB/255; native Megvii is 1.0
 
   cam_ = cuas::CameraModel::from_fov(get_parameter("width").as_int(), get_parameter("height").as_int(),
                                      get_parameter("fov_az_rad").as_double(),
@@ -29,9 +31,13 @@ VisionNode::VisionNode(const rclcpp::NodeOptions& options) : rclcpp::Node("cuas_
   ycfg.imgsz = get_parameter("engine_imgsz").as_int();
   ycfg.conf_thresh = static_cast<float>(get_parameter("conf_thresh").as_double());
   ycfg.nms_iou = static_cast<float>(get_parameter("nms_iou").as_double());
+  ycfg.input_scale = static_cast<float>(get_parameter("input_scale").as_double());
   ycfg.class_layout = get_parameter("class_layout").as_string() == "coco"
                           ? cuas_vision::YoloxClassLayout::Coco
                           : cuas_vision::YoloxClassLayout::Program;
+  ycfg.letterbox_style = get_parameter("letterbox_style").as_string() == "topleft"
+                             ? cuas_vision::LetterboxStyle::TopLeft
+                             : cuas_vision::LetterboxStyle::Center;
 
   cuas_vision::PipelineConfig cfg;
   cfg.cam = cam_;
