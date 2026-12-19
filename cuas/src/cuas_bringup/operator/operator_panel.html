@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>C-UAS operator — designate / arm / abort</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --panel: #161b22;
+      --line: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --drone: #00d4ff;
+      --bird: #f5c542;
+      --person: #e85d4c;
+      --ok: #3ddc84;
+      --abort: #b91c1c;
+      --arm: #0ea5e9;
+      --des: #7c3aed;
+      --unknown: #f5c542;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+      font: 14px/1.4 ui-sans-serif, system-ui, sans-serif; }
+    header {
+      display: flex; align-items: center; gap: 16px;
+      padding: 10px 16px; border-bottom: 1px solid var(--line); background: #010409;
+    }
+    header h1 { font-size: 15px; font-weight: 650; margin: 0; letter-spacing: .04em; }
+    .banner {
+      margin-left: auto; font-size: 12px; color: var(--muted);
+      border: 1px solid var(--line); padding: 4px 10px; border-radius: 999px;
+    }
+    .link { color: var(--muted); }
+    .grid {
+      display: grid; grid-template-columns: 1.4fr 1fr; grid-template-rows: 1fr auto;
+      gap: 12px; padding: 12px; height: calc(100% - 48px);
+    }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+    .seeker { position: relative; min-height: 280px; overflow: hidden; }
+    .seeker img, .seeker canvas { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
+    .pip {
+      position: absolute; left: 12px; top: 12px; display: flex; gap: 8px; flex-wrap: wrap;
+    }
+    .badge {
+      font: 700 12px/1 ui-monospace, monospace; letter-spacing: .08em;
+      padding: 6px 10px; border-radius: 6px; background: #000a; border: 1px solid var(--line);
+    }
+    .badge.drone { color: var(--drone); border-color: var(--drone); }
+    .badge.bird { color: var(--bird); border-color: var(--bird); }
+    .badge.person { color: var(--person); border-color: var(--person); }
+    .badge.unknown, .badge.friendly { color: var(--unknown); border-color: var(--unknown); }
+    .badge.lock { color: var(--ok); border-color: var(--ok); }
+    .badge.nolock { color: var(--muted); }
+    .topic { position: absolute; right: 12px; bottom: 12px; font: 11px ui-monospace, monospace; color: var(--muted); }
+    h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); margin: 0 0 10px; }
+    label { display: block; font-size: 11px; color: var(--muted); margin: 8px 0 4px; }
+    input, select {
+      width: 100%; background: #0d1117; color: var(--text); border: 1px solid var(--line);
+      border-radius: 6px; padding: 8px;
+    }
+    .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+    button {
+      border: 0; border-radius: 8px; padding: 12px 8px; font-weight: 700; letter-spacing: .08em;
+      cursor: pointer; color: #fff;
+    }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    .des { background: var(--des); }
+    .arm { background: var(--arm); }
+    .abort { background: var(--abort); grid-column: 1 / -1; font-size: 18px; padding: 16px; }
+    .qbar { height: 14px; background: #010409; border-radius: 7px; overflow: hidden; border: 1px solid var(--line); }
+    .qfill { height: 100%; width: 0; background: linear-gradient(90deg, #e85d4c, #f5c542, #3ddc84); }
+    .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin-top: 10px; font: 12px ui-monospace, monospace; }
+    .meta span { color: var(--muted); }
+    .status { margin-top: 10px; min-height: 2.4em; color: var(--muted); font-size: 12px; }
+    .lamps { display: flex; gap: 8px; flex-wrap: wrap; }
+    .lamp { font: 700 11px/1 ui-monospace, monospace; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); color: var(--muted); }
+    .lamp.on { color: var(--ok); border-color: var(--ok); }
+    .lamp.hot { color: var(--person); border-color: var(--person); }
+    footer { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>NYPD C-UAS — operator HITL</h1>
+    <div class="banner">NET / INERT · no fire from this panel · unauthorized UAS only</div>
+    <div id="conn" class="link">connecting…</div>
+  </header>
+  <div class="grid">
+    <section class="card seeker" aria-label="Seeker image">
+      <div class="pip">
+        <div id="classBadge" class="badge unknown">CLASS —</div>
+        <div id="lockBadge" class="badge nolock">NO LOCK</div>
+      </div>
+      <img id="seeker" alt="seeker image /cuas/seeker/image" src="/api/seeker.bmp" />
+      <div class="topic">topic <strong>/cuas/seeker/image</strong> (alias of /camera/image_raw)</div>
+    </section>
+    <section class="card" aria-label="HITL commands">
+      <h2>Designate · Arm · Abort</h2>
+      <label for="track">track_id</label>
+      <input id="track" type="number" min="1" value="42" />
+      <label for="classSel">designation class (engage only if UAS)</label>
+      <select id="classSel">
+        <option value="1" selected>1 UAS / drone</option>
+        <option value="0">0 unknown</option>
+        <option value="2">2 bird (no engage)</option>
+        <option value="3">3 friendly (no engage)</option>
+        <option value="4">4 person (inhibit)</option>
+      </select>
+      <label><input id="auth" type="checkbox" checked /> engage_authorized</label>
+      <div class="btns">
+        <button class="des" id="btnDes" type="button">DESIGNATE</button>
+        <button class="arm" id="btnArm" type="button">ARM / TAKEOFF</button>
+        <button class="abort" id="btnAbort" type="button">ABORT</button>
+      </div>
+      <div class="status" id="log">Ready. Designate a UAS track before arm. Abort is always live.</div>
+    </section>
+    <section class="card">
+      <h2>Lock quality · bird vs drone</h2>
+      <div class="qbar" title="SeekerMeasurement.quality 0..1"><div class="qfill" id="qfill"></div></div>
+      <div class="meta">
+        <div><span>quality</span> <strong id="qval">—</strong></div>
+        <div><span>label</span> <strong id="qlabel">—</strong></div>
+        <div><span>locked</span> <strong id="qlock">—</strong></div>
+        <div><span>NIS</span> <strong id="qnis">—</strong></div>
+        <div><span>mode</span> <strong id="qmode">—</strong></div>
+        <div><span>track</span> <strong id="qtid">—</strong></div>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Inhibits / mode</h2>
+      <div class="lamps">
+        <div class="lamp" id="lp">PEOPLE</div>
+        <div class="lamp" id="lg">GROUND</div>
+        <div class="lamp" id="ls">SITE CLEAR</div>
+        <div class="lamp" id="le">EFFECTOR ARM</div>
+      </div>
+      <div class="status" id="reason"></div>
+    </section>
+    <footer>
+      Services <code>/cuas/ground/designate</code>, <code>/cuas/onboard/request_arm_takeoff</code>.
+      Abort publishes <code>/cuas/ground/operator_command</code> command=3.
+      No fire button. Bird class is no-TERMINAL / no-fire, not track-delete.
+    </footer>
+  </div>
+  <script>
+    const CLASS = { 0: ["UNKNOWN", "unknown"], 1: ["DRONE", "drone"], 2: ["BIRD", "bird"],
+                    3: ["FRIENDLY", "friendly"], 4: ["PERSON", "person"] };
+    const MODE = ["IDLE", "DESIGNATED", "MIDCOURSE", "COAST_UPLINK", "TERMINAL",
+                  "ENGAGE_WINDOW", "ABORT", "RTB", "COAST_SEEKER", "REACQUIRE"];
+    const $ = (id) => document.getElementById(id);
+    const log = (t) => { $("log").textContent = t; };
+
+    function setLamp(el, on, hot) {
+      el.classList.toggle("on", !!on && !hot);
+      el.classList.toggle("hot", !!hot);
+    }
+    function apply(s) {
+      const cls = CLASS[s.classification] || CLASS[0];
+      $("classBadge").textContent = cls[0];
+      $("classBadge").className = "badge " + cls[1];
+      $("qlabel").textContent = cls[0];
+      const locked = !!s.locked;
+      $("lockBadge").textContent = locked ? "LOCK" : "NO LOCK";
+      $("lockBadge").className = "badge " + (locked ? "lock" : "nolock");
+      const q = Number(s.quality) || 0;
+      $("qfill").style.width = Math.max(0, Math.min(1, q)) * 100 + "%";
+      $("qval").textContent = q.toFixed(2);
+      $("qlock").textContent = locked ? "true" : "false";
+      $("qnis").textContent = (s.nis == null) ? "—" : Number(s.nis).toFixed(2);
+      $("qmode").textContent = MODE[s.mode] || String(s.mode ?? "—");
+      $("qtid").textContent = s.track_id ?? "—";
+      setLamp($("lp"), !s.inhibit_people, !!s.inhibit_people);
+      setLamp($("lg"), !s.inhibit_ground, !!s.inhibit_ground);
+      setLamp($("ls"), !!s.site_clear, !s.site_clear);
+      setLamp($("le"), !!s.effector_arm, false);
+      $("reason").textContent = s.reason || "";
+      $("conn").textContent = s.mock ? "mock (no ROS)" : "live";
+    }
+    async function tick() {
+      try {
+        const r = await fetch("/api/status", { cache: "no-store" });
+        if (!r.ok) throw new Error("status " + r.status);
+        apply(await r.json());
+        $("seeker").src = "/api/seeker.bmp?t=" + Date.now();
+      } catch (e) {
+        $("conn").textContent = "offline — " + e.message;
+      }
+    }
+    async function post(path, body) {
+      const r = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      const j = await r.json().catch(() => ({ ok: false, reason: r.statusText }));
+      log((j.ok ? "ok: " : "rejected: ") + (j.reason || JSON.stringify(j)));
+      return j;
+    }
+    $("btnDes").onclick = () => post("/api/designate", {
+      track_id: Number($("track").value),
+      classification: Number($("classSel").value),
+      engage_authorized: $("auth").checked
+    });
+    $("btnArm").onclick = () => post("/api/arm", { track_id: Number($("track").value) });
+    $("btnAbort").onclick = () => post("/api/abort", { track_id: Number($("track").value) });
+    tick();
+    setInterval(tick, 250);
+  </script>
+</body>
+</html>

@@ -18,7 +18,7 @@ Locked architecture: `docs/visual-seeker-stack.md` (Orin NX 16GB seeker, Pi/CM5 
 | `cuas_seeker` | `vision_node` on `/camera/image_raw` + mock GNC seeker + synthetic camera |
 | `cuas_radio` | Packed UDP `TrackUpdate` bridge (10 km hop). Cyclone stays on LAN |
 | `cuas_px4_adapter` | SIL offboard sink (uXRCE-DDS contract: terminal accel-only NaN p/v) |
-| `cuas_bringup` | SIL launch + `config/handover.yaml` |
+| `cuas_bringup` | SIL launch + `config/handover.yaml` + HITL operator panel |
 
 ## Build (ROS 2 Jazzy)
 
@@ -43,6 +43,8 @@ ros2 launch cuas_bringup sil.launch.py use_vision:=true
 ros2 launch cuas_bringup sil.launch.py use_radio_bridge:=true   # DDS on LAN, packed UDP loopback
 ros2 launch cuas_bringup sil.launch.py ingest_mode:=sil_radar uas_sigma_m:=2.0 inject_bird:=true
 ros2 launch cuas_bringup gz_l1.launch.py                        # X500 camera mule; not 10 km airframe
+ros2 launch cuas_bringup sil.launch.py use_operator_panel:=true auto_designate:=false auto_arm:=false
+# HTML: http://127.0.0.1:8088/   Foxglove: share/cuas_bringup/operator/foxglove_layout.json
 ```
 
 MCAP: `src/cuas_bringup/config/mcap_evidence.yaml` (native chunk Zstd). Record `/cuas/*` + compressed images, not raw 4K.
@@ -97,6 +99,10 @@ Strapdown **90–120°** camera: if the designated UAS leaves FOV, recapture bod
 | **Raspberry Pi / CM5** | Comms + GNC only. CPU YOLO is not a terminal loop. No Hailo as the program seeker |
 
 Detector: **YOLOX** (Apache-2.0) or original RT-DETR. **Not** Ultralytics (AGPL). **Not** Isaac ROS. SIL fallback: OpenCV blob on `/camera/image_raw`.
+
+## Operator panel (HITL)
+
+HTML + Foxglove layout in `src/cuas_bringup/operator/`. Designate (`/cuas/ground/designate`), arm (`/cuas/onboard/request_arm_takeoff`), abort (`OperatorCommand.command=3`). Lock quality and bird vs drone from `/cuas/seeker/measurement`. Seeker PIP is `/cuas/seeker/image` (alias of `/camera/image_raw`). **No fire button.** Mock without ROS: `python3 src/cuas_bringup/scripts/operator_panel.py --static-only`.
 
 ## Real vs stub
 

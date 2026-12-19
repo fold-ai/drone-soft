@@ -23,6 +23,7 @@ def generate_launch_description() -> LaunchDescription:
     ingest_mode = LaunchConfiguration("ingest_mode")
     inject_bird = LaunchConfiguration("inject_bird")
     uas_sigma_m = LaunchConfiguration("uas_sigma_m")
+    use_operator_panel = LaunchConfiguration("use_operator_panel")
 
     return LaunchDescription(
         [
@@ -37,6 +38,8 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("ingest_mode", default_value="synthetic"),
             DeclareLaunchArgument("inject_bird", default_value="false"),
             DeclareLaunchArgument("uas_sigma_m", default_value="2.0"),
+            DeclareLaunchArgument("use_operator_panel", default_value="false"),
+            DeclareLaunchArgument("operator_port", default_value="8088"),
             Node(
                 package="cuas_px4_adapter",
                 executable="px4_offboard_sink",
@@ -116,6 +119,14 @@ def generate_launch_description() -> LaunchDescription:
                 output="screen",
                 parameters=[{"role": "loopback", "dest_host": "127.0.0.1"}],
                 condition=IfCondition(use_radio_bridge),
+            ),
+            Node(
+                package="cuas_bringup",
+                executable="operator_panel.py",
+                name="cuas_operator_panel",
+                output="screen",
+                arguments=["--port", LaunchConfiguration("operator_port")],
+                condition=IfCondition(use_operator_panel),
             ),
             Node(
                 package="cuas_ground",
