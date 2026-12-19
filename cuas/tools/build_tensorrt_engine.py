@@ -16,8 +16,15 @@ import json
 import platform
 import shutil
 import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
+
+
+DEFAULT_INPUT_NAME = "images"
+DEFAULT_SHAPE = "1x3x1280x1280"
+EXPORT_KIND = "cuas_yolox_onnx_export"
 
 
 def sha256(path: Path) -> str:
@@ -36,12 +43,102 @@ def refuse_ultralytics_name(onnx: Path) -> str | None:
     return None
 
 
+def load_export_sidecar(path: Path) -> dict[str, Any]:
+    """JSON written by ``export_yolox_onnx.py``. Refuse Ultralytics sidecars."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("export sidecar is not a JSON object")
+    if data.get("ultralytics") is True:
+        raise ValueError("sidecar marks ultralytics=true")
+    kind = str(data.get("kind") or "")
+    detector = str(data.get("detector") or "").lower()
+    if kind and kind != EXPORT_KIND:
+        raise ValueError(f"sidecar kind {kind!r} is not {EXPORT_KIND}")
+    if "yolox" not in detector:
+        raise ValueError(f"sidecar detector {detector!r} is not YOLOX")
+    if data.get("nms") not in {None, "cpu_cuas_vision"}:
+        raise ValueError("sidecar NMS must stay in cuas_vision C++")
+    return data
+
+
+def engine_build_argv(
+    *,
+    onnx: Path,
+    engine: Path,
+    input_name: str = DEFAULT_INPUT_NAME,
+    shape: str = DEFAULT_SHAPE,
+    workspace_mib: int = 4096,
+    allow_x86_sil: bool = False,
+    force: bool = False,
+    meta: Path | None = None,
+    from_export: Path | None = None,
+    trtexec: Path | None = None,
+    script: Path | None = None,
+) -> list[str]:
+    """Argv for this builder. Used by export_yolox_onnx.py so the two stay wired."""
+    script = script or Path(__file__).resolve()
+    argv = [
+        sys.executable,
+        str(script),
+        "--onnx",
+        str(onnx),
+        "--engine",
+        str(engine),
+        "--input-name",
+        input_name,
+        "--shape",
+        shape,
+        "--workspace-mib",
+        str(workspace_mib),
+    ]
+    if from_export is not None:
+        argv.extend(["--from-export", str(from_export)])
+    if allow_x86_sil:
+        argv.append("--allow-x86-sil")
+    if force:
+        argv.append("--force")
+    if meta is not None:
+        argv.extend(["--meta", str(meta)])
+    if trtexec is not None:
+        argv.extend(["--trtexec", str(trtexec)])
+    return argv
+
+
+def apply_export_sidecar(
+    args: argparse.Namespace, sidecar: dict[str, Any], sidecar_path: Path
+) -> str | None:
+    """Fill onnx / IO names from the YOLOX export sidecar. Returns a refuse token or None."""
+    onnx_info = sidecar.get("onnx")
+    sidecar_onnx = None
+    if isinstance(onnx_info, dict):
+        sidecar_onnx = onnx_info.get("path")
+    elif isinstance(onnx_info, str):
+        sidecar_onnx = onnx_info
+    if args.onnx is None:
+        if not sidecar_onnx:
+            raise ValueError("sidecar missing onnx.path")
+        onnx_path = Path(str(sidecar_onnx))
+        if not onnx_path.is_absolute():
+            onnx_path = (sidecar_path.parent / onnx_path).resolve()
+        args.onnx = onnx_path
+    if args.engine is None:
+        engine_hint = sidecar.get("engine")
+        args.engine = Path(str(engine_hint)) if engine_hint else args.onnx.with_suffix(".fp16.engine")
+    if args.input_name == DEFAULT_INPUT_NAME and sidecar.get("input_name"):
+        args.input_name = str(sidecar["input_name"])
+    if args.shape == DEFAULT_SHAPE and sidecar.get("shape"):
+        args.shape = str(sidecar["shape"])
+    return refuse_ultralytics_name(args.onnx)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--onnx", type=Path, required=True)
-    parser.add_argument("--engine", type=Path, required=True)
-    parser.add_argument("--input-name", default="images")
-    parser.add_argument("--shape", default="1x3x1280x1280", help="example: 1x3x1280x1280")
+    parser.add_argument("--onnx", type=Path, default=None)
+    parser.add_argument("--engine", type=Path, default=None)
+    parser.add_argument("--from-export", type=Path, default=None,
+                        help="JSON sidecar from cuas/tools/export_yolox_onnx.py")
+    parser.add_argument("--input-name", default=DEFAULT_INPUT_NAME)
+    parser.add_argument("--shape", default=DEFAULT_SHAPE, help="example: 1x3x1280x1280")
     parser.add_argument("--workspace-mib", type=int, default=4096)
     parser.add_argument("--trtexec", type=Path, default=None)
     parser.add_argument("--force", action="store_true")
@@ -49,6 +146,24 @@ def main() -> int:
                         help="SIL only. Never ship an x86 .engine to Orin.")
     parser.add_argument("--meta", type=Path, default=None)
     args = parser.parse_args()
+
+    export_sidecar_path = None
+    if args.from_export is not None:
+        try:
+            sidecar = load_export_sidecar(args.from_export)
+            banned_side = apply_export_sidecar(args, sidecar, args.from_export)
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            print(f"REFUSED: bad --from-export sidecar: {exc}")
+            return 3
+        if banned_side:
+            print(f"REFUSED: sidecar ONNX looks like Ultralytics ({banned_side}). "
+                  "Export Megvii YOLOX ONNX.")
+            return 3
+        export_sidecar_path = str(args.from_export.resolve())
+
+    if args.onnx is None or args.engine is None:
+        print("REFUSED: --onnx and --engine required (or a YOLOX --from-export sidecar)")
+        return 3
 
     machine = platform.machine().lower()
     aarch = machine in {"aarch64", "arm64"}
@@ -128,6 +243,7 @@ def main() -> int:
         ),
         "flight_control_access": False,
         "validation_status": "BUILT_NOT_BENCHMARKED",
+        "from_export": export_sidecar_path,
     }
     meta_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(payload, indent=2))

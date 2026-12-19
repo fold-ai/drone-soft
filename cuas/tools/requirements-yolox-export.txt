@@ -1,0 +1,11 @@
+# Host / Orin export deps for Megvii YOLOX-S (Apache-2.0).
+# Do NOT install ultralytics. Do NOT copy vision/yolov8n.pt.
+#
+#   git clone https://github.com/Megvii-BaseDetection/YOLOX
+#   pip install -v -e YOLOX
+#   pip install -r cuas/tools/requirements-yolox-export.txt
+#
+torch
+onnx
+# optional graph slim (exporter skips it unless --simplify)
+onnxsim

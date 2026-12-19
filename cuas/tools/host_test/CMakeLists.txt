@@ -118,6 +118,10 @@ find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
   add_test(NAME tensorrt_builder_refuse
     COMMAND ${Python3_EXECUTABLE} ${CUAS_ROOT}/tools/test_build_tensorrt_engine_refuse.py)
+  add_test(NAME build_yolox_engine_refuse
+    COMMAND ${Python3_EXECUTABLE} ${CUAS_ROOT}/tools/host_test/test_build_yolox_engine.py)
+  add_test(NAME export_yolox_onnx
+    COMMAND ${Python3_EXECUTABLE} ${CUAS_ROOT}/tools/host_test/test_export_yolox_onnx.py)
   add_test(NAME operator_panel
     COMMAND ${Python3_EXECUTABLE} ${CUAS_ROOT}/src/cuas_bringup/test/test_operator_panel.py)
   add_test(NAME lock_proof_pixels

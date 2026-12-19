@@ -17,4 +17,11 @@ compile_commands.json
 *.plan
 *.engine.json
 *.engine.build.log
+*.onnx
+*.onnx.json
+*.pth
+# Never commit Ultralytics weights if they leak into cuas/
+yolov8n.pt
+*.pt
+models/
 node_modules/
