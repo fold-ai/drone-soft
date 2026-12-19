@@ -60,6 +60,7 @@ MCAP: `src/cuas_bringup/config/mcap_evidence.yaml` (native chunk Zstd). Record `
 | Person inhibit fail-closed; bird no-fire | `ModeMachine.PersonClassAbortsFailClosed` |
 | Fusion keeps uplink range; IMF vs naive R=P | `Fusion.SeekerAnglesKeepUplinkRange`, `Fusion.ImfNotNaiveRP` |
 | Terminal accel-only | `Guidance.TerminalAccelOnlyUsesFusedRange` |
+| FOV recapture (strapdown yaw/pitch, target walks off-frame) | `FovRecapture` |
 | Packed UDP TrackUpdate | `cuas_radio` `PackedTrack` |
 | ASTERIX CAT 048/062 / JSON plots → TrackUpdate | `cuas_ground` `RadarIngest` |
 | SIL 1–3 m UAS vs bird tracks | `cuas_ground` `SilRadar` |
@@ -85,6 +86,8 @@ MCAP: `src/cuas_bringup/config/mcap_evidence.yaml` (native chunk Zstd). Record `
 ## PX4
 
 uXRCE-DDS (`px4_msgs`), not MAVROS. Mid-course: position+velocity+accel feedforward. Terminal: **acceleration only**, position/velocity **NaN**. Setpoints ~50 Hz. Heartbeat ~10 Hz. SIL sink is a point-mass stand-in.
+
+Strapdown **90–120°** camera: if the designated UAS leaves FOV, recapture body-points from last `SeekerMeasurement` (LOS-rate coast) + uplink `TrackUpdate` predicted from `t_valid`. PX4 **accel + yaw** (not IBVS as the vehicle law).
 
 ## Pi vs Orin
 

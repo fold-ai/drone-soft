@@ -36,7 +36,7 @@ OffboardSink::OffboardSink(const rclcpp::NodeOptions& options)
 
 void OffboardSink::on_setpoint(const cuas_msgs::msg::OffboardSetpoint::SharedPtr msg) {
   // Contract: uXRCE-DDS TrajectorySetpoint. Mid-course p+v+accel FF; terminal accel-only (NaN p/v).
-  // Not ArduPilot GUIDED IBVS (image_homing bank/pitch).
+  // Recapture: accel + yaw (strapdown body-point). Not ArduPilot GUIDED IBVS (image_homing).
   accel_only_ = msg->acceleration_valid && !msg->position_valid && !msg->velocity_valid;
   if (msg->velocity_valid && std::isfinite(msg->velocity[0])) {
     v_cmd_ = {msg->velocity[0], msg->velocity[1], msg->velocity[2]};
@@ -46,15 +46,18 @@ void OffboardSink::on_setpoint(const cuas_msgs::msg::OffboardSetpoint::SharedPtr
     a_ff_ = {msg->acceleration[0], msg->acceleration[1], msg->acceleration[2]};
     have_cmd_ = true;
   }
+  if (std::isfinite(msg->yaw)) {
+    yaw_cmd_ = msg->yaw;
+  }
 }
 
 void OffboardSink::tick() {
   if (have_cmd_) {
     if (accel_only_) {
       cuas::Vec3 v_des = dyn_.state.v + a_ff_ * dt_;
-      dyn_.step(dt_, v_des, a_ff_, tau_, v_max_, a_max_);
+      dyn_.step(dt_, v_des, a_ff_, tau_, v_max_, a_max_, yaw_cmd_);
     } else {
-      dyn_.step(dt_, v_cmd_, a_ff_, tau_, v_max_, a_max_);
+      dyn_.step(dt_, v_cmd_, a_ff_, tau_, v_max_, a_max_, yaw_cmd_);
     }
   }
 
@@ -65,7 +68,7 @@ void OffboardSink::tick() {
   o.state.acceleration = {dyn_.state.a.x(), dyn_.state.a.y(), dyn_.state.a.z()};
   o.state.acceleration_valid = dyn_.state.accel_valid;
   o.yaw = dyn_.yaw;
-  o.q = {1.0, 0.0, 0.0, 0.0};
+  o.q = {std::cos(0.5 * dyn_.yaw), 0.0, 0.0, std::sin(0.5 * dyn_.yaw)};
   o.offboard_active = have_cmd_;
   o.frame = 0;
   pub_->publish(o);

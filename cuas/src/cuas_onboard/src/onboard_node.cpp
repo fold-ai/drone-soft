@@ -30,6 +30,13 @@ OnboardNode::OnboardNode(const rclcpp::NodeOptions& options)
   declare_parameter("min_seeker_quality", 0.55);
   declare_parameter("he_max_rad", 0.15);
   declare_parameter("closing_mps_min", 2.0);
+  declare_parameter("fov_az_rad", 1.745);  // strapdown 90–120° MVP (~100°)
+  declare_parameter("fov_el_rad", 1.22);
+  declare_parameter("fov_width", 640);
+  declare_parameter("fov_height", 480);
+  declare_parameter("recapture_k_slew_mps2", 12.0);
+  declare_parameter("recapture_a_max_mps2", 12.0);
+  declare_parameter("t_seeker_coast_s", 0.40);
 
   mode_cfg_.uplink_stale_s = get_parameter("uplink_stale_s").as_double();
   mode_cfg_.t_coast_s = get_parameter("t_coast_s").as_double();
@@ -55,6 +62,15 @@ OnboardNode::OnboardNode(const rclcpp::NodeOptions& options)
   gcfg_.r_engage_m = mode_cfg_.r_engage_m;
   gcfg_.r_seeker_m = mode_cfg_.r_seeker_m;
   gcfg_.use_apn = get_parameter("use_apn").as_bool();
+
+  recap_cfg_.fov_az_rad = get_parameter("fov_az_rad").as_double();
+  recap_cfg_.fov_el_rad = get_parameter("fov_el_rad").as_double();
+  recap_cfg_.cam = cuas::CameraModel::from_fov(get_parameter("fov_width").as_int(),
+                                              get_parameter("fov_height").as_int(),
+                                              recap_cfg_.fov_az_rad, recap_cfg_.fov_el_rad);
+  recap_cfg_.k_slew_mps2 = get_parameter("recapture_k_slew_mps2").as_double();
+  recap_cfg_.a_slew_max_mps2 = get_parameter("recapture_a_max_mps2").as_double();
+  recap_cfg_.t_seeker_coast_s = get_parameter("t_seeker_coast_s").as_double();
 
   cuas::GeofenceConfig fc;
   fc.radius_h_m = get_parameter("geofence_radius_m").as_double();
@@ -112,6 +128,10 @@ void OnboardNode::on_track(const cuas_msgs::msg::TrackUpdate::SharedPtr msg) {
 void OnboardNode::on_seeker(const cuas_msgs::msg::SeekerMeasurement::SharedPtr msg) {
   seeker_ = from_msg(*msg);
   fusion_.ingest_seeker(seeker_);
+  const uint64_t des_id = designation_ ? designation_->track_id : 0;
+  if (cuas::latch_last_seeker(seeker_, des_id, &last_good_seeker_)) {
+    have_last_good_seeker_ = true;
+  }
 }
 
 void OnboardNode::on_ownship(const cuas_msgs::msg::OwnshipState::SharedPtr msg) {
@@ -226,6 +246,24 @@ void OnboardNode::tick() {
                               last_mode_.mode == cuas::Mode::CoastSeeker;
       cmd = cuas::compute_guidance(ownship_, fused, gcfg_, last_mode_.mode,
                                    use_seeker ? &seeker_ : nullptr);
+    }
+    const bool intercepting = !last_mode_.rtb && last_mode_.mode != cuas::Mode::Designated &&
+                              last_mode_.mode != cuas::Mode::Idle;
+    if (intercepting) {
+      cuas::RecaptureInput rin;
+      rin.t_now_s = t;
+      rin.own = ownship_;
+      rin.designated_track_id = des_id;
+      if (have_last_good_seeker_) {
+        rin.last_seeker = &last_good_seeker_;
+      }
+      if (fusion_.have_uplink()) {
+        rin.uplink = &fusion_.last_uplink();
+      }
+      const auto recap = cuas::compute_fov_recapture(rin, recap_cfg_);
+      if (recap.needed) {
+        cmd = cuas::apply_fov_recapture(cmd, recap, gcfg_);
+      }
     }
   }
 

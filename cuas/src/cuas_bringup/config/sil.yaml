@@ -16,6 +16,11 @@ onboard_node:
     geofence_radius_m: 1500.0
     use_apn: true
     hitl_required_for_fire: true
+    fov_az_rad: 1.745
+    fov_el_rad: 1.22
+    recapture_k_slew_mps2: 12.0
+    recapture_a_max_mps2: 12.0
+    t_seeker_coast_s: 0.40
 
 ground_node:
   ros__parameters:

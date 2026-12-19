@@ -5,6 +5,7 @@
 #include "cuas_msgs/msg/offboard_setpoint.hpp"
 #include "cuas_msgs/msg/ownship_state.hpp"
 
+#include <limits>
 #include <rclcpp/rclcpp.hpp>
 
 namespace cuas_px4_adapter {
@@ -24,6 +25,7 @@ class OffboardSink : public rclcpp::Node {
   cuas::PointMass3Dof dyn_;
   cuas::Vec3 v_cmd_ = cuas::Vec3::Zero();
   cuas::Vec3 a_ff_ = cuas::Vec3::Zero();
+  double yaw_cmd_ = std::numeric_limits<double>::quiet_NaN();
   bool have_cmd_ = false;
   bool accel_only_ = false;
   double v_max_ = 30.0;

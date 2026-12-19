@@ -26,6 +26,7 @@ add_library(cuas_core
   src/camera_model.cpp
   src/vision_assoc.cpp
   src/handover_gates.cpp
+  src/fov_recapture.cpp
 )
 target_include_directories(cuas_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -62,6 +63,8 @@ if(BUILD_TESTING)
   target_link_libraries(test_handover_gates cuas_core)
   ament_add_gtest(test_lock_acceptance test/test_lock_acceptance.cpp)
   target_link_libraries(test_lock_acceptance cuas_core)
+  ament_add_gtest(test_fov_recapture test/test_fov_recapture.cpp)
+  target_link_libraries(test_fov_recapture cuas_core)
 endif()
 
 ament_package()

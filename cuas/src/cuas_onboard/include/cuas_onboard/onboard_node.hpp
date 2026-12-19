@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cuas_core/arm_gate.hpp"
+#include "cuas_core/fov_recapture.hpp"
 #include "cuas_core/fusion.hpp"
 #include "cuas_core/geofence.hpp"
 #include "cuas_core/guidance.hpp"
@@ -43,6 +44,7 @@ class OnboardNode : public rclcpp::Node {
   cuas::ModeConfig mode_cfg_{};
   cuas::GuidanceConfig gcfg_{};
   cuas::HandoverGates gates_{};
+  cuas::RecaptureConfig recap_cfg_{};
   cuas::ModeMachine mode_machine_;
   cuas::FusionFilter fusion_;
   cuas::Geofence geofence_;
@@ -50,6 +52,8 @@ class OnboardNode : public rclcpp::Node {
   std::optional<cuas::Designation> designation_;
   cuas::Ownship ownship_{};
   cuas::SeekerMeasurement seeker_{};
+  cuas::SeekerMeasurement last_good_seeker_{};
+  bool have_last_good_seeker_ = false;
   cuas::ModeOutput last_mode_{};
   bool arm_granted_ = false;
   bool operator_abort_ = false;

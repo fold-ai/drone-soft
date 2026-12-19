@@ -49,6 +49,8 @@ handover:
   pipeline_lead_s: 0.08
   fov_az_rad: 1.745
   fov_el_rad: 1.22
+  recapture_k_slew_mps2: 12.0
+  recapture_a_max_mps2: 12.0
   camera: strapdown_gs_rgb_90_120
   detector: yolox_s_p2
   imgsz: 1280
