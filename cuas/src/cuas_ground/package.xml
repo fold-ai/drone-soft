@@ -3,7 +3,7 @@
 <package format="3">
   <name>cuas_ground</name>
   <version>0.1.0</version>
-  <description>Ground station: ASTERIX CAT 048/062 or JSON plot ingest → TrackUpdate, designate, SIL 1–3 m UAS vs bird.</description>
+  <description>Ground station: designate-before-launch, HITL abort/inhibit, 20 Hz TrackUpdate, ASTERIX CAT 048/062 or JSON ingest, SIL UAS vs bird vs person.</description>
   <maintainer email="autonomy@nypd.example">NYPD C-UAS Autonomy</maintainer>
   <license>Apache-2.0</license>
 

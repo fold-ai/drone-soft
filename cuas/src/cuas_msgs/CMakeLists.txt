@@ -23,8 +23,13 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/OffboardSetpoint.msg"
   "msg/OwnshipState.msg"
   "msg/SafetyInhibits.msg"
+  "msg/RadarTrack.msg"
+  "msg/RadarTrackArray.msg"
+  "msg/GroundStationStatus.msg"
   "srv/DesignateTarget.srv"
   "srv/RequestArmTakeoff.srv"
+  "srv/AbortEngage.srv"
+  "srv/SetOperatorClass.srv"
   DEPENDENCIES builtin_interfaces std_msgs
 )
 

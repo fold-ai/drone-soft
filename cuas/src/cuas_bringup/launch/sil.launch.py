@@ -66,6 +66,7 @@ def generate_launch_description() -> LaunchDescription:
                 ],
                 remappings=[
                     ("/cuas/ground/track_update", "/cuas/radio/track_update"),
+                    ("/cuas/ground/operator_command", "/cuas/radio/operator_command"),
                 ],
                 condition=IfCondition(use_radio_bridge),
             ),
@@ -140,12 +141,15 @@ def generate_launch_description() -> LaunchDescription:
                     {
                         "auto_designate": auto_designate,
                         "auto_arm": auto_arm,
+                        "auto_deadman": True,
                         "dropout_after_s": dropout_after_s,
                         "abort_after_s": abort_after_s,
                         "track_id": 42,
                         "ingest_mode": ingest_mode,
                         "inject_bird": ParameterValue(inject_bird, value_type=bool),
                         "uas_sigma_m": ParameterValue(uas_sigma_m, value_type=float),
+                        "radar_source": "synthetic",
+                        "http_port": 8090,
                     }
                 ],
             ),

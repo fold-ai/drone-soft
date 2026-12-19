@@ -3,7 +3,7 @@
 <package format="3">
   <name>cuas_radio</name>
   <version>0.1.0</version>
-  <description>10 km hop: packed UDP TrackUpdate. ROS 2 / Cyclone stays on the companion LAN — no DDS discovery over RF.</description>
+  <description>10 km hop: packed UDP TrackUpdate + abort/downlink. ROS 2 / Cyclone stays on the companion LAN — no DDS discovery over RF.</description>
   <maintainer email="autonomy@nypd.example">NYPD C-UAS Autonomy</maintainer>
   <license>Apache-2.0</license>
 

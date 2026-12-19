@@ -1,0 +1,84 @@
+{
+  "configById": {
+    "RawMessages!tracks": {
+      "topicPath": "/cuas/ground/tracks"
+    },
+    "RawMessages!status": {
+      "topicPath": "/cuas/ground/status"
+    },
+    "RawMessages!mode": {
+      "topicPath": "/cuas/onboard/mission_mode"
+    },
+    "Image!seeker": {
+      "cameraState": {},
+      "imageTopic": "/cuas/seeker/image",
+      "synchronize": false
+    },
+    "Gauge!lock": {
+      "path": "/cuas/seeker/measurement.quality",
+      "minValue": 0,
+      "maxValue": 1,
+      "colorMap": "red-yellow-green"
+    },
+    "Indicator!people": {
+      "path": "/cuas/ground/safety_inhibits.inhibit_people",
+      "style": "lamp"
+    },
+    "Indicator!ground": {
+      "path": "/cuas/ground/safety_inhibits.inhibit_ground",
+      "style": "lamp"
+    },
+    "Indicator!site": {
+      "path": "/cuas/ground/safety_inhibits.site_clear",
+      "style": "lamp"
+    },
+    "Indicator!lock": {
+      "path": "/cuas/seeker/measurement.locked",
+      "style": "lamp"
+    },
+    "StateTransitions!mode": {
+      "paths": [{ "value": "/cuas/onboard/mission_mode.mode", "label": "mode" }]
+    },
+    "Plot!range": {
+      "paths": [
+        { "value": "/cuas/onboard/fused_track.range_m", "enabled": true, "timestampMethod": "headerStamp" }
+      ]
+    },
+    "Tab!hitl": {
+      "activeTabIdx": 0,
+      "tabs": [
+        { "title": "HITL", "layout": "RawMessages!status" },
+        { "title": "Tracks", "layout": "RawMessages!tracks" }
+      ]
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": { "speed": 1 },
+  "layout": {
+    "direction": "row",
+    "first": {
+      "direction": "column",
+      "first": "Image!seeker",
+      "second": "StateTransitions!mode",
+      "splitPercentage": 72
+    },
+    "second": {
+      "direction": "column",
+      "first": "Tab!hitl",
+      "second": {
+        "direction": "row",
+        "first": "Gauge!lock",
+        "second": {
+          "direction": "row",
+          "first": "Indicator!people",
+          "second": "Indicator!lock",
+          "splitPercentage": 50
+        },
+        "splitPercentage": 55
+      },
+      "splitPercentage": 62
+    },
+    "splitPercentage": 58
+  }
+}

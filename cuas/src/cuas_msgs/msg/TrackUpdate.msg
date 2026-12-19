@@ -17,7 +17,7 @@ KinematicState state
 float64[36] covariance       # 6x6 row-major [p, v]
 
 uint8 quality                # 0 confirmed, 1 coasting, 2 lost
-uint8 classification         # 0 unknown, 1 UAS, 2 bird, 3 friendly
+uint8 classification         # 0 unknown, 1 drone/UAS, 2 bird, 3 friendly, 4 person
 float32 snr_db
 float32 age_since_plot_s     # time since last radar plot
 uint32 last_radar_plot_seq

@@ -1,21 +1,26 @@
 #pragma once
 
-#include "cuas_core/kinematics.hpp"
-#include "cuas_core/types.hpp"
-#include "cuas_ground/radar_ingest.hpp"
-#include "cuas_ground/sil_radar.hpp"
+#include "cuas_ground/radar_source.hpp"
+#include "cuas_ground/station.hpp"
 
+#include "cuas_msgs/msg/ground_station_status.hpp"
+#include "cuas_msgs/msg/mission_mode.hpp"
 #include "cuas_msgs/msg/operator_command.hpp"
 #include "cuas_msgs/msg/ownship_state.hpp"
+#include "cuas_msgs/msg/radar_track_array.hpp"
 #include "cuas_msgs/msg/safety_inhibits.hpp"
+#include "cuas_msgs/msg/seeker_measurement.hpp"
 #include "cuas_msgs/msg/target_designation.hpp"
 #include "cuas_msgs/msg/track_update.hpp"
+#include "cuas_msgs/srv/abort_engage.hpp"
 #include "cuas_msgs/srv/designate_target.hpp"
 #include "cuas_msgs/srv/request_arm_takeoff.hpp"
+#include "cuas_msgs/srv/set_operator_class.hpp"
 
 #include <rclcpp/rclcpp.hpp>
 
-#include <string>
+#include <memory>
+#include <mutex>
 
 namespace cuas_ground {
 
@@ -27,49 +32,62 @@ class GroundNode : public rclcpp::Node {
  private:
   void on_designate(const std::shared_ptr<cuas_msgs::srv::DesignateTarget::Request> req,
                     std::shared_ptr<cuas_msgs::srv::DesignateTarget::Response> res);
+  void on_abort(const std::shared_ptr<cuas_msgs::srv::AbortEngage::Request> req,
+                std::shared_ptr<cuas_msgs::srv::AbortEngage::Response> res);
+  void on_classify(const std::shared_ptr<cuas_msgs::srv::SetOperatorClass::Request> req,
+                   std::shared_ptr<cuas_msgs::srv::SetOperatorClass::Response> res);
+  void on_operator_topic(const cuas_msgs::msg::OperatorCommand::SharedPtr msg);
+  void on_air_mode(const cuas_msgs::msg::MissionMode::SharedPtr msg);
+  void on_seeker(const cuas_msgs::msg::SeekerMeasurement::SharedPtr msg);
   void tick();
   void maybe_auto();
-  cuas_msgs::msg::TrackUpdate make_track(double t_now) const;
-  cuas_msgs::msg::TrackUpdate to_ros_track(const cuas::TrackUpdate& u, uint32_t plot_seq) const;
-  void publish_sil_radar(double t_now, double dt);
-  void drain_udp(double t_now);
-  void open_udp(uint16_t port);
+  void publish_hitl_outputs();
+  void poll_http();
+  int open_http();
+  void handle_http(int fd);
 
-  uint64_t track_id_{42};
-  uint32_t seq_{0};
-  uint32_t bird_seq_{0};
-  uint32_t designation_seq_{0};
-  bool designated_{false};
-  bool publish_tracks_{true};
+  GroundStation station_;
+  std::unique_ptr<RadarSource> radar_;
+  std::mutex mu_;
+
   bool auto_designate_{false};
   bool auto_arm_{false};
+  bool auto_deadman_{false};
   bool arm_sent_{false};
+  bool publish_tracks_{true};
   double dropout_after_s_{0.0};
-  double dropout_restore_after_s_{0.0};
   double abort_after_s_{0.0};
-  double target_yaw_rate_rps_{0.0};
-  uint8_t classification_{1};
   double start_s_{0.0};
   bool start_set_{false};
   bool abort_sent_{false};
-  cuas::KinematicState target_{};
-  cuas::KinematicState bird_{};
-  int time_sync_quality_{3};
-  std::string ingest_mode_{"synthetic"};
-  bool inject_bird_{false};
-  int udp_sock_{-1};
-  IngestConfig ingest_cfg_{};
-  SilRadar sil_{};
+  uint64_t sil_track_id_{42};
+  int http_fd_{-1};
+  uint16_t http_port_{0};
+
+  uint8_t air_mode_{0};
+  std::string air_mode_name_{"IDLE"};
+  float lock_quality_{0.f};
+  bool seeker_locked_{false};
+  uint64_t seeker_track_id_{0};
+  float seeker_az_{0.f};
+  float seeker_el_{0.f};
 
   rclcpp::Publisher<cuas_msgs::msg::TargetDesignation>::SharedPtr pub_des_;
   rclcpp::Publisher<cuas_msgs::msg::TrackUpdate>::SharedPtr pub_trk_;
-  rclcpp::Publisher<cuas_msgs::msg::TrackUpdate>::SharedPtr pub_radar_;
   rclcpp::Publisher<cuas_msgs::msg::OperatorCommand>::SharedPtr pub_op_;
   rclcpp::Publisher<cuas_msgs::msg::SafetyInhibits>::SharedPtr pub_inh_;
   rclcpp::Publisher<cuas_msgs::msg::OwnshipState>::SharedPtr pub_truth_;
+  rclcpp::Publisher<cuas_msgs::msg::RadarTrackArray>::SharedPtr pub_list_;
+  rclcpp::Publisher<cuas_msgs::msg::GroundStationStatus>::SharedPtr pub_status_;
   rclcpp::Service<cuas_msgs::srv::DesignateTarget>::SharedPtr srv_des_;
+  rclcpp::Service<cuas_msgs::srv::AbortEngage>::SharedPtr srv_abort_;
+  rclcpp::Service<cuas_msgs::srv::SetOperatorClass>::SharedPtr srv_class_;
   rclcpp::Client<cuas_msgs::srv::RequestArmTakeoff>::SharedPtr cli_arm_;
+  rclcpp::Subscription<cuas_msgs::msg::OperatorCommand>::SharedPtr sub_op_;
+  rclcpp::Subscription<cuas_msgs::msg::MissionMode>::SharedPtr sub_mode_;
+  rclcpp::Subscription<cuas_msgs::msg::SeekerMeasurement>::SharedPtr sub_seek_;
   rclcpp::TimerBase::SharedPtr timer_;
+  rclcpp::TimerBase::SharedPtr watchdog_timer_;
 };
 
 }  // namespace cuas_ground

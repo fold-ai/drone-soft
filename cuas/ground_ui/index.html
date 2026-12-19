@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CUAS ground — HITL</title>
+  <style>
+    :root { color-scheme: dark; --bg:#070b10; --panel:#101820; --line:#1f2a36; --ink:#d6e4ef; --mute:#7b8b99; --teal:#5eead4; --red:#f87171; --amber:#fbbf24; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 13px/1.4 ui-sans-serif, system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+    header { display:flex; justify-content:space-between; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); }
+    h1 { font-size: 14px; letter-spacing: .12em; text-transform: uppercase; margin: 0; font-weight: 600; }
+    #banner { color: var(--amber); font-variant: all-small-caps; }
+    .grid { display:grid; grid-template-columns: 280px 1fr 260px; gap: 12px; padding: 12px; min-height: calc(100vh - 52px); }
+    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+    h2 { margin: 0 0 8px; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
+    .mode { font-size: 22px; font-weight: 700; letter-spacing: .08em; }
+    .mode.abort, .mode.rtb { color: var(--red); }
+    .mode.terminal, .mode.engage_window { color: var(--teal); }
+    .bar { height: 8px; background: #1b2833; border-radius: 99px; overflow: hidden; margin: 6px 0; }
+    #lockbar { height: 100%; width: 0; background: linear-gradient(90deg, #fbbf24, #5eead4); }
+    canvas { width: 100%; height: 280px; background: #03080c; border-radius: 6px; display:block; }
+    .track { display:grid; grid-template-columns: 64px 48px 56px 1fr; gap: 6px; width:100%; text-align:left; background: transparent; color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; cursor: pointer; }
+    .track.hooked { border-color: #c084fc; }
+    .hitl button { width: 100%; margin: 0 0 8px; padding: 10px; border-radius: 6px; border: 0; font-weight: 700; letter-spacing: .06em; cursor: pointer; }
+    #btn-abort { background: #7f1d1d; color: #fff; font-size: 16px; padding: 16px; }
+    #btn-designate { background: #5b21b6; color: #fff; }
+    #btn-arm { background: #0f766e; color: #fff; }
+    #btn-inhibit, #btn-clear, #deadman-hold { background: #1e293b; color: var(--ink); }
+    .lamps { display:grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0; }
+    .lamp { padding: 8px; border-radius: 6px; text-align:center; font-size: 11px; letter-spacing:.08em; background:#1b2833; }
+    .lamp.on.bad { background:#7f1d1d; }
+    .lamp.on.good { background:#115e59; }
+    .lamp.off.good { background:#1b2833; color: var(--mute); }
+    .meta { color: var(--mute); font-family: ui-monospace, monospace; font-size: 12px; }
+    select, label { color: var(--ink); }
+    select { background: #0b1218; border: 1px solid var(--line); padding: 4px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>NYPD C-UAS ground</h1>
+    <div id="banner">NET/INERT — no EMP/HPM</div>
+    <div class="meta" id="source">connecting…</div>
+  </header>
+  <div class="grid">
+    <section class="panel">
+      <h2>Tracks</h2>
+      <label>Filter
+        <select id="filter">
+          <option value="all">all</option>
+          <option value="drone">drone</option>
+          <option value="bird">bird</option>
+          <option value="person">person</option>
+        </select>
+      </label>
+      <label style="margin-left:8px"><input type="checkbox" id="mock" /> mock</label>
+      <div id="tracks"></div>
+      <p class="meta">Selected <span id="selected">T42 (drone)</span></p>
+      <p class="meta">Bird = no-fire, track kept. Person = inhibit. Only drone may designate.</p>
+    </section>
+    <section class="panel">
+      <h2>Seeker PIP</h2>
+      <canvas id="pip" width="640" height="360"></canvas>
+      <div style="display:flex; justify-content:space-between; margin-top:8px">
+        <div id="mode" class="mode">IDLE</div>
+        <div>
+          <div id="lockstate" class="meta">NO LOCK</div>
+          <div class="bar"><div id="lockbar"></div></div>
+          <div class="meta">Q <span id="locktxt">0.00</span></div>
+        </div>
+      </div>
+    </section>
+    <section class="panel hitl">
+      <h2>HITL</h2>
+      <div class="lamps">
+        <div id="people" class="lamp">PEOPLE</div>
+        <div id="groundi" class="lamp">GROUND</div>
+        <div id="site" class="lamp">SITE</div>
+        <div id="deadman" class="lamp">DEAD-MAN</div>
+        <div id="abortlamp" class="lamp">ABORT</div>
+      </div>
+      <p class="meta">Designated <span id="desig">none</span></p>
+      <button id="btn-designate" type="button">DESIGNATE</button>
+      <button id="btn-arm" type="button">ARM / TAKEOFF</button>
+      <button id="deadman-hold" type="button">HOLD DEAD-MAN</button>
+      <button id="btn-inhibit" type="button">INHIBIT</button>
+      <button id="btn-clear" type="button">CLEAR INHIBIT</button>
+      <button id="btn-abort" type="button">ABORT</button>
+      <p class="meta">Abort note: <span id="abortnote">—</span></p>
+    </section>
+  </div>
+  <script type="module" src="./dist/app.js"></script>
+</body>
+</html>

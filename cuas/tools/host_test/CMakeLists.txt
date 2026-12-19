@@ -12,6 +12,7 @@ set(CUAS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 set(CORE_SRC "${CUAS_ROOT}/src/cuas_core")
 set(VISION_SRC "${CUAS_ROOT}/src/cuas_vision")
 set(RADIO_INC "${CUAS_ROOT}/src/cuas_radio/include")
+set(GROUND_SRC "${CUAS_ROOT}/src/cuas_ground")
 
 add_executable(test_yolox_decode
   ${VISION_SRC}/src/yolox_decode.cpp
@@ -52,7 +53,6 @@ if(Eigen3_FOUND)
   target_include_directories(test_packed_track PRIVATE ${RADIO_INC})
   add_test(NAME packed_track COMMAND test_packed_track)
 
-  set(GROUND_SRC "${CUAS_ROOT}/src/cuas_ground")
   add_library(cuas_ground_ingest_host
     ${GROUND_SRC}/src/asterix.cpp
     ${GROUND_SRC}/src/json_plots.cpp
@@ -65,6 +65,22 @@ if(Eigen3_FOUND)
   add_executable(test_radar_ingest ${GROUND_SRC}/test/test_radar_ingest.cpp)
   target_link_libraries(test_radar_ingest PRIVATE cuas_ground_ingest_host GTest::gtest GTest::gtest_main)
   add_test(NAME radar_ingest COMMAND test_radar_ingest)
+
+  add_library(cuas_ground_host
+    ${GROUND_SRC}/src/designation_gate.cpp
+    ${GROUND_SRC}/src/radar_source.cpp
+    ${GROUND_SRC}/src/station.cpp
+  )
+  target_include_directories(cuas_ground_host PUBLIC ${GROUND_SRC}/include)
+  target_link_libraries(cuas_ground_host PUBLIC cuas_core_host)
+
+  add_executable(test_designation_gate ${GROUND_SRC}/test/test_designation_gate.cpp)
+  target_link_libraries(test_designation_gate PRIVATE cuas_ground_host GTest::gtest GTest::gtest_main)
+  add_test(NAME designation_gate COMMAND test_designation_gate)
+
+  add_executable(test_abort ${GROUND_SRC}/test/test_abort.cpp)
+  target_link_libraries(test_abort PRIVATE cuas_ground_host GTest::gtest GTest::gtest_main)
+  add_test(NAME abort COMMAND test_abort)
 endif()
 
 find_package(OpenCV QUIET COMPONENTS core imgproc dnn videoio)

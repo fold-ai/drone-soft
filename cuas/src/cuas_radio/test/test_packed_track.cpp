@@ -1,3 +1,4 @@
+#include "cuas_radio/packed_command.hpp"
 #include "cuas_radio/packed_track.hpp"
 
 #include <cstdint>
@@ -66,6 +67,38 @@ TEST(PackedTrack, LatestWinsSeq) {
   EXPECT_FALSE(cuas_radio::latest_wins(8, 8));
   EXPECT_FALSE(cuas_radio::latest_wins(8, 7));
   EXPECT_TRUE(cuas_radio::latest_wins(UINT32_MAX, 0));  // wrap
+}
+
+TEST(PackedTrack, EngageAuthorizedFlag) {
+  cuas::TrackUpdate u;
+  u.engage_authorized = true;
+  u.classification = cuas::Classification::Uas;
+  const auto p = cuas_radio::pack(u);
+  EXPECT_NE(p.flags & cuas_radio::kFlagEngageAuthorized, 0);
+  cuas::TrackUpdate out;
+  ASSERT_TRUE(cuas_radio::unpack(p, &out));
+  EXPECT_TRUE(out.engage_authorized);
+}
+
+TEST(PackedCommand, AbortRoundTrip) {
+  cuas_radio::PackedOperatorCommand p;
+  p.command = 3;
+  p.track_id = 42;
+  uint8_t cmd = 0;
+  uint64_t id = 0;
+  ASSERT_TRUE(cuas_radio::unpack_op(p, &cmd, &id));
+  EXPECT_EQ(cmd, 3);
+  EXPECT_EQ(id, 42u);
+  EXPECT_LE(sizeof(p), 512u);
+}
+
+TEST(PackedCommand, DownlinkFitsDatagram) {
+  cuas_radio::PackedDownlink d;
+  d.mode = 4;
+  d.locked = 1;
+  d.lock_quality = 0.8f;
+  EXPECT_TRUE(cuas_radio::unpack_downlink(d));
+  EXPECT_LE(sizeof(d), 512u);
 }
 
 TEST(PackedTrack, BirdClassRoundTripPreservesTvalid) {

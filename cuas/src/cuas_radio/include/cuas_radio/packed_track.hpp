@@ -47,10 +47,13 @@ inline int64_t s_to_ns(double s) {
 
 inline double ns_to_s(int64_t ns) { return static_cast<double>(ns) * 1e-9; }
 
+inline constexpr uint16_t kFlagEngageAuthorized = 1u << 0;
+
 inline PackedTrackUpdate pack(const cuas::TrackUpdate& u) {
   PackedTrackUpdate p;
   p.track_id = u.track_id;
   p.seq = u.seq;
+  p.flags = u.engage_authorized ? kFlagEngageAuthorized : 0;
   p.t_valid_ns = s_to_ns(u.t_valid_s);
   p.t_sent_ns = s_to_ns(u.t_sent_s);
   p.p_ned[0] = static_cast<float>(u.state.p.x());
@@ -96,6 +99,7 @@ inline bool unpack(const PackedTrackUpdate& p, cuas::TrackUpdate* u) {
   u->time_sync_quality = p.time_sync_quality;
   u->snr_db = p.snr_db;
   u->age_since_plot_s = p.age_since_plot_s;
+  u->engage_authorized = (p.flags & kFlagEngageAuthorized) != 0;
   u->covariance = cuas::Mat6::Identity();
   for (int i = 0; i < 6; ++i) {
     u->covariance(i, i) = std::max(1e-4, static_cast<double>(p.cov_diag[i]));
