@@ -52,11 +52,34 @@ class GstSource : public FrameSource {
   cv::VideoCapture cap_;
 };
 
+/// SIL actors: 1–3 m class UAS (quad) plus an optional off-cue bird distractor.
+struct SyntheticActors {
+  double drone_wingspan_m = 0.40;
+  bool drone_visible = true;
+  bool bird_enabled = false;
+  double bird_wingspan_m = 0.90;
+  double bird_az_offset_rad = 0.42;
+  double bird_el_offset_rad = 0.10;
+};
+
+/// Clamp Group 1–2 SIL drone size. Vision e2e locks this class, not a bird.
+inline double clamp_drone_wingspan_m(double wingspan_m) {
+  if (wingspan_m < 1.0) {
+    return 1.0;
+  }
+  if (wingspan_m > 3.0) {
+    return 3.0;
+  }
+  return wingspan_m;
+}
+
 /// SIL projector: pinhole render of a small UAS against sky. No kinematics mock for lock.
 class SyntheticScene {
  public:
   explicit SyntheticScene(cuas::CameraModel cam, double wingspan_m = 0.35);
   cv::Mat render(const cuas::Ownship& own, const cuas::KinematicState& tgt, bool visible) const;
+  cv::Mat render(const cuas::Ownship& own, const cuas::KinematicState& tgt,
+                 const SyntheticActors& actors) const;
   const cuas::CameraModel& camera() const { return cam_; }
 
  private:

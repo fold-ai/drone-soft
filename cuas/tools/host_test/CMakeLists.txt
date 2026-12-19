@@ -84,6 +84,10 @@ if(OpenCV_FOUND AND TARGET cuas_core_host)
   target_link_libraries(test_vision_pipeline PRIVATE cuas_vision_host GTest::gtest GTest::gtest_main)
   add_test(NAME vision_pipeline COMMAND test_vision_pipeline)
 
+  add_executable(test_e2e_chain ${VISION_SRC}/test/test_e2e_chain.cpp)
+  target_link_libraries(test_e2e_chain PRIVATE cuas_vision_host GTest::gtest GTest::gtest_main)
+  add_test(NAME e2e_chain COMMAND test_e2e_chain)
+
   add_executable(test_yolox_decode_full ${VISION_SRC}/test/test_yolox_decode.cpp)
   target_link_libraries(test_yolox_decode_full PRIVATE cuas_vision_host GTest::gtest GTest::gtest_main)
   add_test(NAME yolox_decode_full COMMAND test_yolox_decode_full)

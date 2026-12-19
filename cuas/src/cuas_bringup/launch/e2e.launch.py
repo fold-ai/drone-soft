@@ -1,0 +1,145 @@
+"""End-to-end SIL: ground designate → packed-UDP uplink → onboard midcourse
+→ vision lock on a 1–3 m class drone (not bird) → FOV-loss recapture.
+
+X500 / Gazebo is not required. Packed UDP is the RF hop; ROS 2 stays on LAN.
+"""
+
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, LogInfo
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+
+
+def generate_launch_description() -> LaunchDescription:
+    auto_designate = LaunchConfiguration("auto_designate")
+    auto_arm = LaunchConfiguration("auto_arm")
+
+    onboard_params = {
+        "t_coast_s": 2.0,
+        "uplink_stale_s": 0.25,
+        "r_seeker_m": 80.0,
+        "r_seeker_lock_m": 80.0,
+        "r_seeker_min_m": 1.0,
+        "r_engage_m": 25.0,
+        "geofence_radius_m": 1500.0,
+        "min_seeker_quality": 0.25,
+        "he_max_rad": 0.8,
+        "closing_mps_min": 0.5,
+        "t_coast_seeker_hold_s": 0.40,
+        "t_coast_seeker_fallback_s": 0.80,
+        "t_acq_window_s": 2.0,
+    }
+
+    return LaunchDescription(
+        [
+            DeclareLaunchArgument("auto_designate", default_value="true"),
+            DeclareLaunchArgument("auto_arm", default_value="true"),
+            LogInfo(
+                msg=(
+                    "e2e SIL: designate → uplink → midcourse → 1–3 m drone lock "
+                    "(bird rejected) → FOV loss recapture"
+                )
+            ),
+            Node(
+                package="cuas_px4_adapter",
+                executable="px4_offboard_sink",
+                name="px4_offboard_sink",
+                output="screen",
+                parameters=[{"start_n": 0.0, "start_e": 0.0, "start_d": -5.0}],
+            ),
+            Node(
+                package="cuas_onboard",
+                executable="onboard_node",
+                name="onboard_node",
+                output="screen",
+                parameters=[onboard_params],
+                remappings=[
+                    ("/cuas/ground/track_update", "/cuas/radio/track_update"),
+                ],
+            ),
+            Node(
+                package="cuas_onboard",
+                executable="payload_proxy_node",
+                name="payload_proxy",
+                output="screen",
+            ),
+            Node(
+                package="cuas_seeker",
+                executable="synthetic_camera_node",
+                name="synthetic_camera",
+                output="screen",
+                parameters=[
+                    {
+                        "wingspan_m": 2.0,
+                        "clamp_1_3m_drone": True,
+                        "bird_enabled": True,
+                        "bird_wingspan_m": 0.90,
+                        "bird_az_offset_rad": 0.42,
+                        "fov_loss_after_lock_s": 0.45,
+                        "fov_loss_duration_s": 1.15,
+                    }
+                ],
+            ),
+            Node(
+                package="cuas_seeker",
+                executable="vision_node",
+                name="cuas_seeker",
+                output="screen",
+                parameters=[
+                    {
+                        "backend": "opencv_blob",
+                        "fov_az_rad": 1.745,
+                        "fov_el_rad": 1.22,
+                        "r_seeker_min_m": 1.0,
+                        "r_seeker_lock_m": 80.0,
+                        "min_quality": 0.25,
+                        "target_size_m": 2.0,
+                        "lock_min_conf": 0.20,
+                        "lock_min_box_side_px": 4.0,
+                        "lock_min_box_area_px": 16.0,
+                        "lock_quality_min": 0.20,
+                    }
+                ],
+            ),
+            Node(
+                package="cuas_radio",
+                executable="radio_bridge_node",
+                name="radio_bridge",
+                output="screen",
+                parameters=[
+                    {
+                        "role": "loopback",
+                        "dest_host": "127.0.0.1",
+                        "dest_port": 45210,
+                        "bind_port": 45210,
+                    }
+                ],
+            ),
+            Node(
+                package="cuas_ground",
+                executable="ground_node",
+                name="ground_node",
+                output="screen",
+                parameters=[
+                    {
+                        "auto_designate": auto_designate,
+                        "auto_arm": auto_arm,
+                        "track_id": 42,
+                        "classification": 1,
+                        "ingest_mode": "sil_radar",
+                        "inject_bird": True,
+                        "uas_sigma_m": 2.0,
+                        "target_n": 28.0,
+                        "target_e": 0.3,
+                        "target_d": -7.0,
+                        "target_vn": -3.0,
+                        "target_ve": 0.0,
+                        "target_vd": 0.0,
+                        "bird_n": 22.0,
+                        "bird_e": 12.0,
+                        "bird_d": -6.0,
+                    }
+                ],
+            ),
+        ]
+    )

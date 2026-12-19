@@ -27,6 +27,21 @@ class FakeDetector final : public Detector {
 };
 }  // namespace
 
+TEST(BlobUasDetector, ElongatedIsBirdSquareIsUas) {
+  BlobUasDetector det(8);
+  cv::Mat sky(480, 640, CV_8UC3, cv::Scalar(210, 200, 190));
+  cv::rectangle(sky, {300, 220, 22, 20}, cv::Scalar(25, 25, 28), cv::FILLED);
+  auto uas = det.detect(sky);
+  ASSERT_FALSE(uas.empty());
+  EXPECT_EQ(uas.front().class_id, static_cast<uint8_t>(Classification::Uas));
+
+  cv::Mat sky2(480, 640, CV_8UC3, cv::Scalar(210, 200, 190));
+  cv::ellipse(sky2, {320, 240}, {28, 2}, 12.0, 0.0, 360.0, cv::Scalar(40, 52, 65), cv::FILLED);
+  auto bird = det.detect(sky2);
+  ASSERT_FALSE(bird.empty());
+  EXPECT_EQ(bird.front().class_id, static_cast<uint8_t>(Classification::Bird));
+}
+
 TEST(OcSort, TracksMovingBox) {
   OcSort tr;
   ImageDetection d;
@@ -156,6 +171,53 @@ TEST(VisionPipeline, CoastHoldsAssociatedThenDrops) {
   const auto dropped = pipe.process(empty, 0.40 + 0.51, cue, true);
   EXPECT_FALSE(dropped.associated);
   EXPECT_FALSE(dropped.locked);
+}
+
+TEST(VisionPipeline, OneToThreeMeterDroneLocksBirdDoesNot) {
+  const auto cam = CameraModel::from_fov(640, 480, 1.745, 1.22);
+  PipelineConfig cfg;
+  cfg.cam = cam;
+  cfg.handover.r_seeker_m = 80.0;
+  cfg.handover.min_range_m = 1.0;
+  cfg.handover.min_quality = 0.2;
+  cfg.handover.los_gate_rad = 0.12;
+  cfg.handover.sigma_px = 16.0;
+  cfg.gates.target_size_m_default = 2.0;
+  cfg.gates.q_lock_min = 0.2;
+  sil_lock_gates(&cfg);
+  VisionPipeline pipe(std::make_unique<BlobUasDetector>(8), cfg);
+  SyntheticScene scene(cam, 2.0);
+  SyntheticActors actors;
+  actors.drone_wingspan_m = 2.0;
+  actors.drone_visible = true;
+  actors.bird_enabled = true;
+  actors.bird_wingspan_m = 0.90;
+  actors.bird_az_offset_rad = 0.42;
+
+  Ownship own;
+  own.valid = true;
+  own.state.p = {0, 0, -5};
+  KinematicState tgt;
+  tgt.p = {28, 0.3, -7};
+  PredLos cue = predict_los(own, tgt, 42);
+  ASSERT_TRUE(cue.valid);
+  EXPECT_GT(cue.range_m, 1.0);
+  EXPECT_LT(cue.range_m, 40.0);
+
+  bool locked = false;
+  Classification locked_class = Classification::Unknown;
+  for (int i = 0; i < 16; ++i) {
+    const auto m = pipe.process(scene.render(own, tgt, actors), 0.025 * i, cue, true);
+    if (m.locked) {
+      locked = true;
+      locked_class = m.classification;
+      EXPECT_NE(m.classification, Classification::Bird);
+      break;
+    }
+    EXPECT_FALSE(m.locked && m.classification == Classification::Bird);
+  }
+  EXPECT_TRUE(locked);
+  EXPECT_EQ(locked_class, Classification::Uas);
 }
 
 TEST(VisionPipeline, ProductionGatesRejectTinyBlob) {

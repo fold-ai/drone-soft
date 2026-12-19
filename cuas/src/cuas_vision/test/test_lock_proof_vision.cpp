@@ -1,6 +1,7 @@
 // Vision-pipeline lock proof: scripted boxes at 1 m / 2–3 m UAS vs bird size/class.
 
 #include "cuas_core/camera_model.hpp"
+#include "cuas_vision/frame_source.hpp"
 #include "cuas_vision/pipeline.hpp"
 
 #include <gtest/gtest.h>

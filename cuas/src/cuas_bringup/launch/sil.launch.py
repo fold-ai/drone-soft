@@ -2,6 +2,9 @@
 
 RF hop is packed UDP (cuas_radio). ROS 2 / Cyclone stays on the companion LAN.
 Default seeker is the GNC mock; use_vision:=true swaps in /camera/image_raw + blob/YOLOX.
+
+Full ground→air chain (1–3 m drone lock, bird reject, FOV recapture):
+`ros2 launch cuas_bringup e2e.launch.py`
 """
 
 from launch import LaunchDescription

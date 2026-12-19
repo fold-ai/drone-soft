@@ -36,7 +36,9 @@ std::vector<cuas::ImageDetection> BlobUasDetector::detect(const cv::Mat& bgr) {
     d.w = r.width;
     d.h = r.height;
     d.score = std::min(1.0, area / 80.0);
-    d.class_id = static_cast<uint8_t>(cuas::Classification::Uas);
+    // Quad-like → UAS. Elongated ellipse (SIL bird) → bird: no TERMINAL / no fire.
+    const bool elongated = aspect > 2.15 || aspect < (1.0 / 2.15);
+    d.class_id = static_cast<uint8_t>(elongated ? cuas::Classification::Bird : cuas::Classification::Uas);
     d.class_score = d.score;
     out.push_back(d);
   }

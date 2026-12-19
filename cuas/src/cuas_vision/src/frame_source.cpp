@@ -19,15 +19,29 @@ void draw_quad(cv::Mat& img, double u, double v, double span_px) {
   }
   const int arm = std::max(2, static_cast<int>(std::lround(0.5 * span_px)));
   const int body = std::max(2, arm / 3);
+  const int thick = std::max(2, arm / 4);
   const cv::Scalar dark(25, 25, 28);
   cv::rectangle(img, {x - body, y - body}, {x + body, y + body}, dark, cv::FILLED);
-  cv::line(img, {x - arm, y - arm}, {x + arm, y + arm}, dark, 2);
-  cv::line(img, {x - arm, y + arm}, {x + arm, y - arm}, dark, 2);
+  cv::line(img, {x - arm, y - arm}, {x + arm, y + arm}, dark, thick);
+  cv::line(img, {x - arm, y + arm}, {x + arm, y - arm}, dark, thick);
   const int r = std::max(1, body);
   cv::circle(img, {x - arm, y - arm}, r, dark, cv::FILLED);
   cv::circle(img, {x + arm, y - arm}, r, dark, cv::FILLED);
   cv::circle(img, {x - arm, y + arm}, r, dark, cv::FILLED);
   cv::circle(img, {x + arm, y + arm}, r, dark, cv::FILLED);
+}
+
+/// Elongated silhouette so the blob detector labels bird, not UAS.
+/// Keep the minor axis thin vs 5×5 blur so the bbox stays aspect > 2.15.
+void draw_bird(cv::Mat& img, double u, double v, double span_px) {
+  const int x = static_cast<int>(std::lround(u));
+  const int y = static_cast<int>(std::lround(v));
+  if (span_px < 2.0) {
+    return;
+  }
+  const int major = std::max(18, static_cast<int>(std::lround(0.9 * span_px)));
+  const int minor = 2;
+  cv::ellipse(img, {x, y}, {major, minor}, 18.0, 0.0, 360.0, cv::Scalar(40, 52, 65), cv::FILLED);
 }
 
 }  // namespace
@@ -78,16 +92,36 @@ SyntheticScene::SyntheticScene(cuas::CameraModel cam, double wingspan_m)
 
 cv::Mat SyntheticScene::render(const cuas::Ownship& own, const cuas::KinematicState& tgt,
                                bool visible) const {
+  SyntheticActors actors;
+  actors.drone_wingspan_m = wingspan_m_;
+  actors.drone_visible = visible;
+  return render(own, tgt, actors);
+}
+
+cv::Mat SyntheticScene::render(const cuas::Ownship& own, const cuas::KinematicState& tgt,
+                               const SyntheticActors& actors) const {
   cv::Mat img(cam_.height, cam_.width, CV_8UC3);
   for (int y = 0; y < img.rows; ++y) {
     const int v = 210 - (40 * y) / std::max(img.rows, 1);
     img.row(y).setTo(cv::Scalar(v + 15, v + 8, v));
   }
-  if (!visible || !own.valid) {
+  if (!own.valid) {
     return img;
   }
   const auto cue = cuas::predict_los(own, tgt, 0);
   if (!cue.valid) {
+    return img;
+  }
+  if (actors.bird_enabled) {
+    const double az_cam = cue.az_rad - own.yaw_rad + actors.bird_az_offset_rad;
+    const double el_cam = cue.el_rad + actors.bird_el_offset_rad;
+    double u = 0, v = 0;
+    if (cam_.project(az_cam, el_cam, u, v)) {
+      const double span_px = cam_.fx * actors.bird_wingspan_m / std::max(cue.range_m, 1.0);
+      draw_bird(img, u, v, span_px);
+    }
+  }
+  if (!actors.drone_visible) {
     return img;
   }
   const double az_cam = cue.az_rad - own.yaw_rad;
@@ -95,7 +129,7 @@ cv::Mat SyntheticScene::render(const cuas::Ownship& own, const cuas::KinematicSt
   if (!cam_.project(az_cam, cue.el_rad, u, v)) {
     return img;
   }
-  const double span_px = cam_.fx * wingspan_m_ / std::max(cue.range_m, 1.0);
+  const double span_px = cam_.fx * actors.drone_wingspan_m / std::max(cue.range_m, 1.0);
   draw_quad(img, u, v, span_px);
   return img;
 }

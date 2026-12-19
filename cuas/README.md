@@ -42,6 +42,7 @@ ros2 launch cuas_bringup sil.launch.py
 ros2 launch cuas_bringup sil.launch.py use_vision:=true
 ros2 launch cuas_bringup sil.launch.py use_radio_bridge:=true   # DDS on LAN, packed UDP loopback
 ros2 launch cuas_bringup sil.launch.py ingest_mode:=sil_radar uas_sigma_m:=2.0 inject_bird:=true
+ros2 launch cuas_bringup e2e.launch.py                         # designate → uplink → midcourse → 1–3 m drone lock (not bird) → FOV recapture
 ros2 launch cuas_bringup gz_l1.launch.py                        # X500 camera mule; not 10 km airframe
 ros2 launch cuas_bringup sil.launch.py use_operator_panel:=true auto_designate:=false auto_arm:=false
 # HTML: http://127.0.0.1:8088/   Foxglove: share/cuas_bringup/operator/foxglove_layout.json
@@ -74,6 +75,7 @@ MCAP: `src/cuas_bringup/config/mcap_evidence.yaml` (native chunk Zstd). Record `
 | Packed UDP TrackUpdate | `cuas_radio` `PackedTrack` |
 | ASTERIX CAT 048/062 / JSON plots → TrackUpdate | `cuas_ground` `RadarIngest` |
 | SIL 1–3 m UAS vs bird tracks | `cuas_ground` `SilRadar` |
+| Ground→air e2e (1–3 m drone, not bird, FOV recapture) | `cuas_vision` `E2eSil`, `cuas_bringup` `test_e2e.py` / `e2e.launch.py` |
 | Synthetic handover / loss-of-lock | `cuas_vision` `VisionPipeline` |
 | **Lock proof: 1×1 m / 2–3 m UAS accept** | `LockProofUasSize`, `LockProofVision`, `test_lock_proof_pixels.py` |
 | **Lock proof: bird-sized / bird-class reject** | `LockProofBird`, `LockProofVision.BirdSizedAndBirdClassDoNotLock` |

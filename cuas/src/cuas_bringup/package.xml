@@ -3,7 +3,7 @@
 <package format="3">
   <name>cuas_bringup</name>
   <version>0.1.0</version>
-  <description>SIL launch and scenario tests for the interceptor stack.</description>
+  <description>SIL launch, e2e ground-air chain, and scenario tests for the interceptor stack.</description>
   <maintainer email="autonomy@nypd.example">NYPD C-UAS Autonomy</maintainer>
   <license>Apache-2.0</license>
 

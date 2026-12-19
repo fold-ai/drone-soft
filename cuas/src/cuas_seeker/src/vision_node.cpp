@@ -21,11 +21,23 @@ VisionNode::VisionNode(const rclcpp::NodeOptions& options) : rclcpp::Node("cuas_
   declare_parameter("class_layout", std::string("program"));  // program | coco
   declare_parameter("letterbox_style", std::string("center"));  // center = detector.cpp; topleft = Megvii
   declare_parameter("input_scale", 1.0 / 255.0);  // detector.cpp RGB/255; native Megvii is 1.0
+  declare_parameter("r_seeker_min_m", 25.0);
+  declare_parameter("r_seeker_lock_m", 400.0);
+  declare_parameter("min_quality", 0.55);
+  declare_parameter("target_size_m", 0.40);
+  declare_parameter("lock_min_conf", 0.45);
+  declare_parameter("lock_min_box_side_px", 6.0);
+  declare_parameter("lock_min_box_area_px", 64.0);
+  declare_parameter("lock_quality_min", 0.6);
 
   cam_ = cuas::CameraModel::from_fov(get_parameter("width").as_int(), get_parameter("height").as_int(),
                                      get_parameter("fov_az_rad").as_double(),
                                      get_parameter("fov_el_rad").as_double());
   dnn_idle_in_midcourse_ = get_parameter("dnn_idle_in_midcourse").as_bool();
+  gates_.r_seeker_min_m = get_parameter("r_seeker_min_m").as_double();
+  gates_.r_seeker_lock_m = get_parameter("r_seeker_lock_m").as_double();
+  gates_.q_lock_min = get_parameter("min_quality").as_double();
+  gates_.target_size_m_default = get_parameter("target_size_m").as_double();
 
   cuas_vision::YoloxConfig ycfg;
   ycfg.imgsz = get_parameter("engine_imgsz").as_int();
@@ -43,6 +55,11 @@ VisionNode::VisionNode(const rclcpp::NodeOptions& options) : rclcpp::Node("cuas_
   cfg.cam = cam_;
   cfg.gates = gates_;
   cfg.handover = cuas::handover_from_gates(gates_);
+  cfg.lock.min_conf = static_cast<float>(get_parameter("lock_min_conf").as_double());
+  cfg.lock.min_box_side_px = static_cast<float>(get_parameter("lock_min_box_side_px").as_double());
+  cfg.lock.min_box_area_px = static_cast<float>(get_parameter("lock_min_box_area_px").as_double());
+  cfg.lock.lock_quality_min = static_cast<float>(get_parameter("lock_quality_min").as_double());
+  cfg.wingspan_m = get_parameter("target_size_m").as_double();
   pipe_ = std::make_unique<cuas_vision::VisionPipeline>(
       cuas_vision::create_detector(get_parameter("backend").as_string(),
                                    get_parameter("model_path").as_string(), ycfg),

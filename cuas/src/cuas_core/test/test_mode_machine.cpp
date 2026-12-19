@@ -147,3 +147,58 @@ TEST(ModeMachine, CoastToTerminalIfSeekerLocks) {
   auto o = mm.step(in);
   EXPECT_EQ(o.mode, Mode::Terminal);
 }
+
+TEST(ModeMachine, LostLockGoesCoastSeekerThenReacquire) {
+  ModeConfig cfg;
+  cfg.r_seeker_min_m = 1.0;
+  cfg.t_coast_seeker_fallback_s = 0.80;
+  cfg.t_acq_window_s = 2.0;
+  ModeMachine mm(cfg);
+  auto in = base(0);
+  mm.step(in);
+  in.arm_takeoff_granted = true;
+  in.uplink_fresh = true;
+  mm.step(in);
+  in.seeker_lock = true;
+  in.seeker_range_m = 20.0;
+  in.seeker_quality = 0.9;
+  in.capture_ok = true;
+  in.class_uas = true;
+  EXPECT_EQ(mm.step(in).mode, Mode::Terminal);
+
+  in.seeker_lock = false;
+  in.t_s = 1.0;
+  auto o = mm.step(in);
+  EXPECT_EQ(o.mode, Mode::CoastSeeker);
+  EXPECT_FALSE(o.fire_ok);
+
+  in.t_s = 1.0 + 0.81;
+  o = mm.step(in);
+  EXPECT_EQ(o.mode, Mode::Reacquire);
+  EXPECT_FALSE(o.fire_ok);
+
+  in.seeker_lock = true;
+  in.t_s = 2.0;
+  o = mm.step(in);
+  EXPECT_EQ(o.mode, Mode::Terminal);
+}
+
+TEST(ModeMachine, BirdClassBlocksTerminal) {
+  ModeConfig cfg;
+  cfg.r_seeker_min_m = 1.0;
+  ModeMachine mm(cfg);
+  auto in = base(0);
+  mm.step(in);
+  in.arm_takeoff_granted = true;
+  in.uplink_fresh = true;
+  EXPECT_EQ(mm.step(in).mode, Mode::Midcourse);
+  in.seeker_lock = true;
+  in.seeker_range_m = 20.0;
+  in.seeker_quality = 0.95;
+  in.capture_ok = true;
+  in.class_bird = true;
+  in.class_uas = false;
+  auto o = mm.step(in);
+  EXPECT_EQ(o.mode, Mode::Midcourse);
+  EXPECT_FALSE(o.fire_ok);
+}
