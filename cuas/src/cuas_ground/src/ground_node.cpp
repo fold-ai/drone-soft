@@ -61,7 +61,10 @@ GroundNode::GroundNode(const rclcpp::NodeOptions& options) : rclcpp::Node("groun
   declare_parameter("auto_arm", false);
   declare_parameter("publish_tracks", true);
   declare_parameter("dropout_after_s", 0.0);
+  declare_parameter("dropout_restore_after_s", 0.0);
   declare_parameter("abort_after_s", 0.0);
+  declare_parameter("target_yaw_rate_rps", 0.0);
+  declare_parameter("classification", 1);
   declare_parameter("target_n", 80.0);
   declare_parameter("target_e", 2.0);
   declare_parameter("target_d", -20.0);
@@ -69,7 +72,6 @@ GroundNode::GroundNode(const rclcpp::NodeOptions& options) : rclcpp::Node("groun
   declare_parameter("target_ve", 0.0);
   declare_parameter("target_vd", 0.0);
   declare_parameter("time_sync_quality", 3);
-  declare_parameter("classification", 1);
   declare_parameter("ingest_mode", std::string("synthetic"));
   declare_parameter("uas_sigma_m", kUasSigmaDefaultM);
   declare_parameter("bird_sigma_m", 2.5);
@@ -89,9 +91,11 @@ GroundNode::GroundNode(const rclcpp::NodeOptions& options) : rclcpp::Node("groun
   auto_arm_ = get_parameter("auto_arm").as_bool();
   publish_tracks_ = get_parameter("publish_tracks").as_bool();
   dropout_after_s_ = get_parameter("dropout_after_s").as_double();
+  dropout_restore_after_s_ = get_parameter("dropout_restore_after_s").as_double();
   abort_after_s_ = get_parameter("abort_after_s").as_double();
-  time_sync_quality_ = static_cast<int>(get_parameter("time_sync_quality").as_int());
+  target_yaw_rate_rps_ = get_parameter("target_yaw_rate_rps").as_double();
   classification_ = static_cast<uint8_t>(get_parameter("classification").as_int());
+  time_sync_quality_ = static_cast<int>(get_parameter("time_sync_quality").as_int());
   ingest_mode_ = get_parameter("ingest_mode").as_string();
   inject_bird_ = get_parameter("inject_bird").as_bool();
 
@@ -330,6 +334,14 @@ void GroundNode::tick() {
   }
   const double elapsed = t - start_s_;
   const double dt = 1.0 / std::max(5.0, get_parameter("rate_hz").as_double());
+  if (std::abs(target_yaw_rate_rps_) > 1e-9) {
+    const double c = std::cos(target_yaw_rate_rps_ * dt);
+    const double s = std::sin(target_yaw_rate_rps_ * dt);
+    const double vn = target_.v.x();
+    const double ve = target_.v.y();
+    target_.v.x() = c * vn - s * ve;
+    target_.v.y() = s * vn + c * ve;
+  }
   target_ = cuas::cv_predict(target_, dt);
 
   maybe_auto();
@@ -355,14 +367,15 @@ void GroundNode::tick() {
     abort_sent_ = true;
   }
 
-  const bool drop = dropout_after_s_ > 0.0 && elapsed >= dropout_after_s_;
+  const bool dropped = dropout_after_s_ > 0.0 && elapsed >= dropout_after_s_ &&
+                       (dropout_restore_after_s_ <= 0.0 || elapsed < dropout_restore_after_s_);
   if (udp_sock_ >= 0) {
     drain_udp(t);
   }
   if (ingest_mode_ == "udp") {
     return;
   }
-  if (drop || !publish_tracks_) {
+  if (dropped || !publish_tracks_) {
     return;
   }
   if (ingest_mode_ == "sil_radar") {

@@ -40,7 +40,7 @@ if(Eigen3_FOUND)
   target_include_directories(cuas_core_host PUBLIC ${CORE_SRC}/include)
   target_link_libraries(cuas_core_host PUBLIC Eigen3::Eigen)
 
-  foreach(t arm_gate mode_machine guidance fusion sil_scenarios vision_assoc handover_gates lock_acceptance fov_recapture)
+  foreach(t arm_gate mode_machine guidance fusion sil_scenarios vision_assoc handover_gates lock_acceptance fov_recapture lock_proof)
     add_executable(test_${t} ${CORE_SRC}/test/test_${t}.cpp)
     target_link_libraries(test_${t} PRIVATE cuas_core_host GTest::gtest GTest::gtest_main)
     add_test(NAME ${t} COMMAND test_${t})
@@ -87,6 +87,10 @@ if(OpenCV_FOUND AND TARGET cuas_core_host)
   add_executable(test_yolox_decode_full ${VISION_SRC}/test/test_yolox_decode.cpp)
   target_link_libraries(test_yolox_decode_full PRIVATE cuas_vision_host GTest::gtest GTest::gtest_main)
   add_test(NAME yolox_decode_full COMMAND test_yolox_decode_full)
+
+  add_executable(test_lock_proof_vision ${VISION_SRC}/test/test_lock_proof_vision.cpp)
+  target_link_libraries(test_lock_proof_vision PRIVATE cuas_vision_host GTest::gtest GTest::gtest_main)
+  add_test(NAME lock_proof_vision COMMAND test_lock_proof_vision)
 endif()
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
@@ -95,4 +99,7 @@ if(Python3_Interpreter_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${CUAS_ROOT}/tools/test_build_tensorrt_engine_refuse.py)
   add_test(NAME operator_panel
     COMMAND ${Python3_EXECUTABLE} ${CUAS_ROOT}/src/cuas_bringup/test/test_operator_panel.py)
+  add_test(NAME lock_proof_pixels
+    COMMAND ${Python3_EXECUTABLE} -m pytest
+            ${CUAS_ROOT}/src/cuas_bringup/test/test_lock_proof_pixels.py -q)
 endif()

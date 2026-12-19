@@ -63,6 +63,8 @@ if(BUILD_TESTING)
   target_link_libraries(test_vision_pipeline cuas_vision)
   ament_add_gtest(test_yolox_decode test/test_yolox_decode.cpp)
   target_link_libraries(test_yolox_decode cuas_vision)
+  ament_add_gtest(test_lock_proof_vision test/test_lock_proof_vision.cpp)
+  target_link_libraries(test_lock_proof_vision cuas_vision)
 endif()
 
 ament_package()

@@ -1,0 +1,10 @@
+# Lock-proof SIL scenarios (visual-seeker-stack.md §2.6). Not certified.
+lock_proof:
+  n_lock_hold_s: 2.0
+  px_min_lock: 6
+  mvp_fov_az_rad: 1.745
+  mvp_imgsz: 1280
+  uas_1m_m: 1.0
+  uas_2to3_m: [2.0, 3.0]
+  bird_span_m: 0.25
+  t_coast_uplink_abort_s: 2.0

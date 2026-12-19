@@ -65,6 +65,8 @@ if(BUILD_TESTING)
   target_link_libraries(test_lock_acceptance cuas_core)
   ament_add_gtest(test_fov_recapture test/test_fov_recapture.cpp)
   target_link_libraries(test_fov_recapture cuas_core)
+  ament_add_gtest(test_lock_proof test/test_lock_proof.cpp)
+  target_link_libraries(test_lock_proof cuas_core)
 endif()
 
 ament_package()

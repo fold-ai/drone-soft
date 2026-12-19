@@ -2,6 +2,7 @@
 
 #include "cuas_core/types.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
@@ -24,6 +25,11 @@ struct CameraModel {
   double half_fov_az() const { return std::atan(cx / std::max(fx, 1e-6)); }
   double half_fov_el() const { return std::atan(cy / std::max(fy, 1e-6)); }
 };
+
+/// Pinhole apparent span (px) of a target of physical size `size_m` at `range_m`.
+inline double apparent_span_px(const CameraModel& cam, double size_m, double range_m) {
+  return cam.fx * size_m / std::max(range_m, 1e-9);
+}
 
 struct ImageDetection {
   double u = 0.0;

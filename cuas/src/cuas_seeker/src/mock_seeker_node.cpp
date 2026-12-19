@@ -12,6 +12,7 @@ MockSeekerNode::MockSeekerNode(const rclcpp::NodeOptions& options)
   declare_parameter("lock_range_m", 60.0);
   declare_parameter("track_id", static_cast<int64_t>(42));
   declare_parameter("gimbal_slaved", true);
+  declare_parameter("classification", 1);  // 1=UAS, 2=bird, 4=person
 
   enabled_ = get_parameter("enabled").as_bool();
   track_id_ = static_cast<uint64_t>(get_parameter("track_id").as_int());
@@ -65,7 +66,7 @@ void MockSeekerNode::tick() {
   m.range_valid = false;  // mock geometry is not a fire-range source
   m.range_to_go_s = (s.locked && s.range_m > 1.0) ? s.range_m / 15.0 : 0.0;
   m.backend = "mock";
-  m.classification = 1;  // UAS
+  m.classification = static_cast<uint8_t>(get_parameter("classification").as_int());
   m.az_rad = s.az_rad;
   m.el_rad = s.el_rad;
   m.los_rate_az = s.los_rate_az;

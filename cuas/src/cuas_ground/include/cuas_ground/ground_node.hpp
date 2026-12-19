@@ -45,14 +45,16 @@ class GroundNode : public rclcpp::Node {
   bool auto_arm_{false};
   bool arm_sent_{false};
   double dropout_after_s_{0.0};
+  double dropout_restore_after_s_{0.0};
   double abort_after_s_{0.0};
+  double target_yaw_rate_rps_{0.0};
+  uint8_t classification_{1};
   double start_s_{0.0};
   bool start_set_{false};
   bool abort_sent_{false};
   cuas::KinematicState target_{};
   cuas::KinematicState bird_{};
   int time_sync_quality_{3};
-  uint8_t classification_{1};
   std::string ingest_mode_{"synthetic"};
   bool inject_bird_{false};
   int udp_sock_{-1};

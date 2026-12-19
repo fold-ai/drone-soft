@@ -13,7 +13,17 @@ SyntheticCameraNode::SyntheticCameraNode(const rclcpp::NodeOptions& options)
       scene_(cuas::CameraModel::from_fov(640, 480, 1.745, 1.22), 0.40) {
   declare_parameter("rate_hz", 40.0);
   declare_parameter("visible", true);
+  declare_parameter("wingspan_m", 0.40);
+  declare_parameter("width", 640);
+  declare_parameter("height", 480);
+  declare_parameter("fov_az_rad", 1.745);
+  declare_parameter("fov_el_rad", 1.22);
   visible_ = get_parameter("visible").as_bool();
+  scene_ = cuas_vision::SyntheticScene(
+      cuas::CameraModel::from_fov(get_parameter("width").as_int(), get_parameter("height").as_int(),
+                                  get_parameter("fov_az_rad").as_double(),
+                                  get_parameter("fov_el_rad").as_double()),
+      get_parameter("wingspan_m").as_double());
   const auto qos = rclcpp::QoS(5).best_effort();
   sub_own_ = create_subscription<cuas_msgs::msg::OwnshipState>(
       "/cuas/px4/ownship", qos, std::bind(&SyntheticCameraNode::on_ownship, this, std::placeholders::_1));

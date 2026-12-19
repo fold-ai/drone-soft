@@ -45,6 +45,14 @@ ros2 launch cuas_bringup sil.launch.py ingest_mode:=sil_radar uas_sigma_m:=2.0 i
 ros2 launch cuas_bringup gz_l1.launch.py                        # X500 camera mule; not 10 km airframe
 ros2 launch cuas_bringup sil.launch.py use_operator_panel:=true auto_designate:=false auto_arm:=false
 # HTML: http://127.0.0.1:8088/   Foxglove: share/cuas_bringup/operator/foxglove_layout.json
+ros2 launch cuas_bringup lock_proof.launch.py                   # 1×1 m UAS lock (mock)
+ros2 launch cuas_bringup lock_proof.launch.py scenario:=uas_1m
+ros2 launch cuas_bringup lock_proof.launch.py scenario:=uas_3m
+ros2 launch cuas_bringup lock_proof.launch.py scenario:=bird
+ros2 launch cuas_bringup lock_proof.launch.py scenario:=bird_size
+ros2 launch cuas_bringup lock_proof.launch.py scenario:=turn_hold
+ros2 launch cuas_bringup lock_proof.launch.py scenario:=fov_reacquire
+ros2 launch cuas_bringup lock_proof.launch.py scenario:=uplink_coast
 ```
 
 MCAP: `src/cuas_bringup/config/mcap_evidence.yaml` (native chunk Zstd). Record `/cuas/*` + compressed images, not raw 4K.
@@ -67,6 +75,11 @@ MCAP: `src/cuas_bringup/config/mcap_evidence.yaml` (native chunk Zstd). Record `
 | ASTERIX CAT 048/062 / JSON plots → TrackUpdate | `cuas_ground` `RadarIngest` |
 | SIL 1–3 m UAS vs bird tracks | `cuas_ground` `SilRadar` |
 | Synthetic handover / loss-of-lock | `cuas_vision` `VisionPipeline` |
+| **Lock proof: 1×1 m / 2–3 m UAS accept** | `LockProofUasSize`, `LockProofVision`, `test_lock_proof_pixels.py` |
+| **Lock proof: bird-sized / bird-class reject** | `LockProofBird`, `LockProofVision.BirdSizedAndBirdClassDoNotLock` |
+| **Lock proof: turn hold ≥ 2 s** | `LockProofHold.TargetTurnLockHoldsTwoSeconds` |
+| **Lock proof: FOV exit, yaw to LOS, reacquire** | `LockProofFov.YawTowardPredictedLosThenReacquire` |
+| **Lock proof: uplink coast then recover** | `LockProofUplink.DropoutCoastThenRecover` |
 | YOLOX decode / NMS / letterbox (no Ultralytics) | `cuas_vision` `YoloxDecode` |
 | TensorRT factory fail-closed | `cuas_vision` `TensorRtFactory` |
 
