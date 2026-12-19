@@ -22,7 +22,7 @@
 | **Association** | Image-plane **χ² / Mahalanobis**, GNN, **3-of-5 confirm** before TERMINAL. Fusion **ignores mismatched `track_id`.** | Camera measures angle. Cartesian 3-D gating is the wrong metric. |
 | **Guidance** | **True PN / APN** on **inertial LOS rate**. **Offset-ZEM** for net/effector miss envelope. IBVS only for keep-in-FOV, never as the vehicle law. | Success is CPA inside `[R_min, R_eff]`, not a kinetic hit. |
 | **Onboard fusion** | **Hybrid centralized EKF:** seeker sequential updates; uplink as **IMF / equivalent measurement**. **Do not copy ground IMM onto the air vehicle.** Covariance intersection is fallback only. | Consecutive `TrackUpdate` packets are correlated. Naive `R = P` every 50 ms overcounts. |
-| **Ground tracker** | First-party **IMM-EKF CV/CA/CT** on radar **plots** (later). v1 SIL injects `TrackUpdate`. | IMM is for target motion on the ground, not sensor switching on the air. |
+| **Ground tracker** | Ingest stub now: ASTERIX CAT 048/062 or JSON plots → `TrackUpdate`. SIL injects **1–3 m UAS** vs **bird** tracks. First-party **IMM-EKF CV/CA/CT** on those plots comes later. | IMM is for target motion on the ground, not sensor switching on the air. |
 | **Datalink** | Licensed **2×2 MIMO MANET** (Silvus StreamCaster-class), **star / P2P from a tall mast**. **Packed UDP** for `TrackUpdate` on RF. **ROS 2 only on LAN.** **No DDS discovery over the radio.** | 20 Hz 6-state+cov is cheap (~50–90 kbit/s). Video is the pipe. |
 | **Time** | Ground: GNSS PTP grandmaster. Air: **GNSS PPS**. Every packet: `t_valid` (GPS-epoch ns). Predict-to-now. Never “latest packet as now.” | Light delay at 10 km is ~33 µs; 50–200 ms is radio/stack. |
 | **SIL** | Gazebo Harmonic + PX4 SITL (`gz_x500_mono_cam` mule) + MCAP replay. Custom 6-DoF for Monte Carlo Pk. | Isaac Sim later if GZ pixels fail on real sky/tree. |
@@ -196,7 +196,7 @@ SIL retune order: (1) FOV 3σ vs mid-course miss, (2) `R_SEEKER_*` from real pix
 
 | Now (v1 / next sprints) | Later (do not start) |
 | --- | --- |
-| ICD + mode machine + CV predict-from-`t_valid` (exists) | Ground **IMM-EKF** on live ASTERIX (Phase 1 tracker; SIL can inject tracks) |
+| ICD + mode machine + CV predict-from-`t_valid` (exists); ground ingest stub (ASTERIX/JSON → TrackUpdate) | Ground **IMM-EKF** on live ASTERIX plots (Phase 1 tracker) |
 | Strapdown GS RGB 90–120°, Kalibr cam–IMU, 3σ RSS cue gate | Gimbal + zoom telephoto FOR; 100 mm lock-beyond-few-hundred-metres |
 | YOLOX (or original RT-DETR) TensorRT FP16 @1280, NMS in our C++ | Ultralytics YOLO11/26; INT8 acquire model; DetectNet/PeopleNet as seeker |
 | OC-SORT + BYTE second pass | StrongSORT / DeepSORT Re-ID; CSRT as engage track |

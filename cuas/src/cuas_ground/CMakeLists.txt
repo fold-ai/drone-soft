@@ -16,22 +16,40 @@ find_package(rclcpp REQUIRED)
 find_package(cuas_msgs REQUIRED)
 find_package(cuas_core REQUIRED)
 
+add_library(cuas_ground_ingest
+  src/asterix.cpp
+  src/json_plots.cpp
+  src/radar_ingest.cpp
+  src/sil_radar.cpp
+)
+target_include_directories(cuas_ground_ingest PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>
+)
+target_link_libraries(cuas_ground_ingest PUBLIC cuas_core::cuas_core)
+
 add_library(cuas_ground_lib src/ground_node.cpp)
 target_include_directories(cuas_ground_lib PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>
 )
 ament_target_dependencies(cuas_ground_lib rclcpp cuas_msgs)
-target_link_libraries(cuas_ground_lib cuas_core::cuas_core)
+target_link_libraries(cuas_ground_lib cuas_ground_ingest)
 
 add_executable(ground_node src/ground_main.cpp)
 target_link_libraries(ground_node cuas_ground_lib)
 
-install(TARGETS cuas_ground_lib ground_node
+install(TARGETS cuas_ground_ingest cuas_ground_lib ground_node
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION lib/${PROJECT_NAME}
 )
 install(DIRECTORY include/ DESTINATION include)
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_radar_ingest test/test_radar_ingest.cpp)
+  target_link_libraries(test_radar_ingest cuas_ground_ingest)
+endif()
 
 ament_package()

@@ -49,6 +49,20 @@ if(Eigen3_FOUND)
   target_link_libraries(test_packed_track PRIVATE cuas_core_host GTest::gtest GTest::gtest_main)
   target_include_directories(test_packed_track PRIVATE ${RADIO_INC})
   add_test(NAME packed_track COMMAND test_packed_track)
+
+  set(GROUND_SRC "${CUAS_ROOT}/src/cuas_ground")
+  add_library(cuas_ground_ingest_host
+    ${GROUND_SRC}/src/asterix.cpp
+    ${GROUND_SRC}/src/json_plots.cpp
+    ${GROUND_SRC}/src/radar_ingest.cpp
+    ${GROUND_SRC}/src/sil_radar.cpp
+  )
+  target_include_directories(cuas_ground_ingest_host PUBLIC ${GROUND_SRC}/include)
+  target_link_libraries(cuas_ground_ingest_host PUBLIC cuas_core_host)
+
+  add_executable(test_radar_ingest ${GROUND_SRC}/test/test_radar_ingest.cpp)
+  target_link_libraries(test_radar_ingest PRIVATE cuas_ground_ingest_host GTest::gtest GTest::gtest_main)
+  add_test(NAME radar_ingest COMMAND test_radar_ingest)
 endif()
 
 find_package(OpenCV QUIET COMPONENTS core imgproc dnn videoio)

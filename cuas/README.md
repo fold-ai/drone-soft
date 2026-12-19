@@ -13,7 +13,7 @@ Locked architecture: `docs/visual-seeker-stack.md` (Orin NX 16GB seeker, Pi/CM5 
 | `cuas_msgs` | Message / service ICD |
 | `cuas_core` | Mode machine, TPN/APN, IMF+angle EKF, χ² association, handover gates (no ROS) |
 | `cuas_onboard` | Companion node + two-gate payload proxy |
-| `cuas_ground` | Designate, 20 Hz synthetic `TrackUpdate` |
+| `cuas_ground` | Designate, ASTERIX CAT 048/062 or JSON plots → `TrackUpdate`, SIL 1–3 m UAS vs bird |
 | `cuas_vision` | Blob SIL detector, YOLOX ONNX + TensorRT FP16 @1280 (NMS in C++), OC-SORT+BYTE |
 | `cuas_seeker` | `vision_node` on `/camera/image_raw` + mock GNC seeker + synthetic camera |
 | `cuas_radio` | Packed UDP `TrackUpdate` bridge (10 km hop). Cyclone stays on LAN |
@@ -41,6 +41,7 @@ Default: mock seeker (GNC). Vision L0: synthetic camera → `/camera/image_raw` 
 ros2 launch cuas_bringup sil.launch.py
 ros2 launch cuas_bringup sil.launch.py use_vision:=true
 ros2 launch cuas_bringup sil.launch.py use_radio_bridge:=true   # DDS on LAN, packed UDP loopback
+ros2 launch cuas_bringup sil.launch.py ingest_mode:=sil_radar uas_sigma_m:=2.0 inject_bird:=true
 ros2 launch cuas_bringup gz_l1.launch.py                        # X500 camera mule; not 10 km airframe
 ```
 
@@ -60,6 +61,8 @@ MCAP: `src/cuas_bringup/config/mcap_evidence.yaml` (native chunk Zstd). Record `
 | Fusion keeps uplink range; IMF vs naive R=P | `Fusion.SeekerAnglesKeepUplinkRange`, `Fusion.ImfNotNaiveRP` |
 | Terminal accel-only | `Guidance.TerminalAccelOnlyUsesFusedRange` |
 | Packed UDP TrackUpdate | `cuas_radio` `PackedTrack` |
+| ASTERIX CAT 048/062 / JSON plots → TrackUpdate | `cuas_ground` `RadarIngest` |
+| SIL 1–3 m UAS vs bird tracks | `cuas_ground` `SilRadar` |
 | Synthetic handover / loss-of-lock | `cuas_vision` `VisionPipeline` |
 | YOLOX decode / NMS / letterbox (no Ultralytics) | `cuas_vision` `YoloxDecode` |
 | TensorRT factory fail-closed | `cuas_vision` `TensorRtFactory` |
@@ -96,6 +99,6 @@ Detector: **YOLOX** (Apache-2.0) or original RT-DETR. **Not** Ultralytics (AGPL)
 
 **Real in this branch:** ICD, arm gate, dual-condition mode machine with COAST_SEEKER/REACQUIRE, IMF uplink + sequential angle EKF, TPN/APN, χ² 3-of-5, OC-SORT+BYTE, blob SIL detector, YOLOX Megvii letterbox + decode + **CPU NMS**, TensorRT FP16 load/infer path (when JetPack is present), packed UDP radio (latest-wins), accel-only PX4 contract, two-gate payload AND, synthetic `/camera/image_raw` L0, Gazebo L1 launch wrapper (mule).
 
-**Stub / later:** A trained YOLOX-S P2 ONNX on this tree, Kalibr-measured `T_cam_imu`, live PX4 `gz_x500_mono_cam` world (set `PX4_GZ_LAUNCH`), v4l2loopback L2, ground IMM-EKF on radar plots, live Silvus, independent inhibit MCU, any EM payload internals (never in-tree).
+**Stub / later:** A trained YOLOX-S P2 ONNX on this tree, Kalibr-measured `T_cam_imu`, live PX4 `gz_x500_mono_cam` world (set `PX4_GZ_LAUNCH`), v4l2loopback L2, ground IMM-EKF on live ASTERIX plots (ingest stub is in `cuas_ground`; filter is not), live Silvus, independent inhibit MCU, any EM payload internals (never in-tree).
 
 Orin engine build: `docs/tensorrt-yolox.md` and `tools/build_yolox_engine.py`.

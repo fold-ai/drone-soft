@@ -9,6 +9,7 @@ from launch.actions import DeclareLaunchArgument
 from launch.conditions import IfCondition, UnlessCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description() -> LaunchDescription:
@@ -19,6 +20,9 @@ def generate_launch_description() -> LaunchDescription:
     auto_arm = LaunchConfiguration("auto_arm")
     use_vision = LaunchConfiguration("use_vision")
     use_radio_bridge = LaunchConfiguration("use_radio_bridge")
+    ingest_mode = LaunchConfiguration("ingest_mode")
+    inject_bird = LaunchConfiguration("inject_bird")
+    uas_sigma_m = LaunchConfiguration("uas_sigma_m")
 
     return LaunchDescription(
         [
@@ -30,6 +34,9 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("auto_arm", default_value="true"),
             DeclareLaunchArgument("use_vision", default_value="false"),
             DeclareLaunchArgument("use_radio_bridge", default_value="false"),
+            DeclareLaunchArgument("ingest_mode", default_value="synthetic"),
+            DeclareLaunchArgument("inject_bird", default_value="false"),
+            DeclareLaunchArgument("uas_sigma_m", default_value="2.0"),
             Node(
                 package="cuas_px4_adapter",
                 executable="px4_offboard_sink",
@@ -122,6 +129,9 @@ def generate_launch_description() -> LaunchDescription:
                         "dropout_after_s": dropout_after_s,
                         "abort_after_s": abort_after_s,
                         "track_id": 42,
+                        "ingest_mode": ingest_mode,
+                        "inject_bird": ParameterValue(inject_bird, value_type=bool),
+                        "uas_sigma_m": ParameterValue(uas_sigma_m, value_type=float),
                     }
                 ],
             ),

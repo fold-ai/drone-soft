@@ -2,6 +2,8 @@
 
 #include "cuas_core/kinematics.hpp"
 #include "cuas_core/types.hpp"
+#include "cuas_ground/radar_ingest.hpp"
+#include "cuas_ground/sil_radar.hpp"
 
 #include "cuas_msgs/msg/operator_command.hpp"
 #include "cuas_msgs/msg/ownship_state.hpp"
@@ -13,11 +15,14 @@
 
 #include <rclcpp/rclcpp.hpp>
 
+#include <string>
+
 namespace cuas_ground {
 
 class GroundNode : public rclcpp::Node {
  public:
   explicit GroundNode(const rclcpp::NodeOptions& options = rclcpp::NodeOptions());
+  ~GroundNode() override;
 
  private:
   void on_designate(const std::shared_ptr<cuas_msgs::srv::DesignateTarget::Request> req,
@@ -25,9 +30,14 @@ class GroundNode : public rclcpp::Node {
   void tick();
   void maybe_auto();
   cuas_msgs::msg::TrackUpdate make_track(double t_now) const;
+  cuas_msgs::msg::TrackUpdate to_ros_track(const cuas::TrackUpdate& u, uint32_t plot_seq) const;
+  void publish_sil_radar(double t_now, double dt);
+  void drain_udp(double t_now);
+  void open_udp(uint16_t port);
 
   uint64_t track_id_{42};
   uint32_t seq_{0};
+  uint32_t bird_seq_{0};
   uint32_t designation_seq_{0};
   bool designated_{false};
   bool publish_tracks_{true};
@@ -40,10 +50,18 @@ class GroundNode : public rclcpp::Node {
   bool start_set_{false};
   bool abort_sent_{false};
   cuas::KinematicState target_{};
+  cuas::KinematicState bird_{};
   int time_sync_quality_{3};
+  uint8_t classification_{1};
+  std::string ingest_mode_{"synthetic"};
+  bool inject_bird_{false};
+  int udp_sock_{-1};
+  IngestConfig ingest_cfg_{};
+  SilRadar sil_{};
 
   rclcpp::Publisher<cuas_msgs::msg::TargetDesignation>::SharedPtr pub_des_;
   rclcpp::Publisher<cuas_msgs::msg::TrackUpdate>::SharedPtr pub_trk_;
+  rclcpp::Publisher<cuas_msgs::msg::TrackUpdate>::SharedPtr pub_radar_;
   rclcpp::Publisher<cuas_msgs::msg::OperatorCommand>::SharedPtr pub_op_;
   rclcpp::Publisher<cuas_msgs::msg::SafetyInhibits>::SharedPtr pub_inh_;
   rclcpp::Publisher<cuas_msgs::msg::OwnshipState>::SharedPtr pub_truth_;

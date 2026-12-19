@@ -3,7 +3,7 @@
 <package format="3">
   <name>cuas_ground</name>
   <version>0.1.0</version>
-  <description>Ground station: designate target, stream synthetic TrackUpdate, inhibit/abort.</description>
+  <description>Ground station: ASTERIX CAT 048/062 or JSON plot ingest → TrackUpdate, designate, SIL 1–3 m UAS vs bird.</description>
   <maintainer email="autonomy@nypd.example">NYPD C-UAS Autonomy</maintainer>
   <license>Apache-2.0</license>
 
@@ -11,6 +11,7 @@
   <depend>rclcpp</depend>
   <depend>cuas_msgs</depend>
   <depend>cuas_core</depend>
+  <test_depend>ament_cmake_gtest</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>
