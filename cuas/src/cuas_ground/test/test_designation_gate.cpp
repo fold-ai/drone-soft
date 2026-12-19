@@ -201,3 +201,28 @@ TEST(DesignationGate, ClassificationFilterNames) {
   ASSERT_TRUE(parse_operator_class("person", &c));
   EXPECT_EQ(c, Classification::Person);
 }
+
+TEST(SilRadioDropout, MuteThenRestore) {
+  EXPECT_FALSE(SyntheticRadar::sil_radio_dropout(5.9, 6.0, 6.8));
+  EXPECT_TRUE(SyntheticRadar::sil_radio_dropout(6.0, 6.0, 6.8));
+  EXPECT_TRUE(SyntheticRadar::sil_radio_dropout(6.4, 6.0, 6.8));
+  EXPECT_FALSE(SyntheticRadar::sil_radio_dropout(6.8, 6.0, 6.8));
+  EXPECT_FALSE(SyntheticRadar::sil_radio_dropout(7.0, 6.0, 6.8));
+  EXPECT_FALSE(SyntheticRadar::sil_radio_dropout(1.0, 0.0, 0.0));
+  EXPECT_TRUE(SyntheticRadar::sil_radio_dropout(10.0, 6.0, 0.0));  // no restore
+}
+
+TEST(SilRadioDropout, StopsUplinkPacketsWhileMuted) {
+  GroundStation st;
+  SyntheticRadar radar;
+  st.ingest_plots(radar.poll(1.0), 1.0);
+  ASSERT_TRUE(st.designate(42, Classification::Uas, true, 1.0).accepted);
+  ASSERT_TRUE(st.make_uplink(1.0).has_value());
+  radar.set_dropout(42, true);
+  const auto dropped = radar.poll(1.2);
+  bool saw_drone = false;
+  for (const auto& p : dropped) {
+    saw_drone |= p.track_id == 42;
+  }
+  EXPECT_FALSE(saw_drone);
+}

@@ -168,6 +168,7 @@ GroundNode::GroundNode(const rclcpp::NodeOptions& options) : rclcpp::Node("groun
   auto_deadman_ = get_parameter("auto_deadman").as_bool() || auto_designate_;
   publish_tracks_ = get_parameter("publish_tracks").as_bool();
   dropout_after_s_ = get_parameter("dropout_after_s").as_double();
+  dropout_restore_after_s_ = get_parameter("dropout_restore_after_s").as_double();
   abort_after_s_ = get_parameter("abort_after_s").as_double();
 
   GroundStation::Config cfg;
@@ -199,9 +200,10 @@ GroundNode::GroundNode(const rclcpp::NodeOptions& options) : rclcpp::Node("groun
   station_.set_radar_source_name(radar_->name());
 
   const auto qos_rel = rclcpp::QoS(10).reliable();
+  const auto qos_des = rclcpp::QoS(1).reliable().transient_local();
   const auto qos = rclcpp::QoS(20).best_effort();
   pub_des_ = create_publisher<cuas_msgs::msg::TargetDesignation>("/cuas/ground/target_designation",
-                                                                qos_rel);
+                                                                qos_des);
   pub_trk_ = create_publisher<cuas_msgs::msg::TrackUpdate>("/cuas/ground/track_update", qos);
   pub_op_ = create_publisher<cuas_msgs::msg::OperatorCommand>("/cuas/ground/operator_command", qos_rel);
   pub_inh_ = create_publisher<cuas_msgs::msg::SafetyInhibits>("/cuas/ground/safety_inhibits", qos_rel);
@@ -318,17 +320,7 @@ void GroundNode::on_designate(const std::shared_ptr<cuas_msgs::srv::DesignateTar
   res->reason = d.reason;
   res->designation_seq = d.designation.designation_seq;
   if (d.accepted) {
-    cuas_msgs::msg::TargetDesignation msg;
-    msg.header.stamp = now();
-    msg.track_id = d.designation.track_id;
-    msg.designated_at = s_to_stamp(d.designation.designated_at_s);
-    msg.frame = static_cast<uint8_t>(d.designation.frame);
-    msg.last_state = to_msg(d.designation.last_state);
-    msg.covariance = cov_to_array(d.designation.covariance);
-    msg.classification = static_cast<uint8_t>(d.designation.classification);
-    msg.engage_authorized = d.designation.engage_authorized;
-    msg.designation_seq = d.designation.designation_seq;
-    pub_des_->publish(msg);
+    publish_designation(d.designation);
     cuas_msgs::msg::OperatorCommand op;
     op.header.stamp = now();
     op.command = static_cast<uint8_t>(HitlCommand::Designate);
@@ -356,16 +348,37 @@ void GroundNode::on_classify(const std::shared_ptr<cuas_msgs::srv::SetOperatorCl
   res->inhibit_people = d.inhibit_people;
 }
 
+void GroundNode::publish_designation(const cuas::Designation& d) {
+  cuas_msgs::msg::TargetDesignation msg;
+  msg.header.stamp = now();
+  msg.track_id = d.track_id;
+  msg.designated_at = s_to_stamp(d.designated_at_s);
+  msg.frame = static_cast<uint8_t>(d.frame);
+  msg.last_state = to_msg(d.last_state);
+  msg.covariance = cov_to_array(d.covariance);
+  msg.classification = static_cast<uint8_t>(d.classification);
+  msg.engage_authorized = d.engage_authorized;
+  msg.designation_seq = d.designation_seq;
+  pub_des_->publish(msg);
+}
+
 void GroundNode::maybe_auto() {
   if (!auto_designate_ || station_.designation()) {
-    if (station_.designation() && auto_arm_ && !arm_sent_ &&
-        cli_arm_->wait_for_service(std::chrono::milliseconds(0))) {
-      auto arm = std::make_shared<cuas_msgs::srv::RequestArmTakeoff::Request>();
-      arm->track_id = station_.designation()->track_id;
-      const auto decision = station_.request_arm(arm->track_id);
-      if (decision.accepted) {
-        cli_arm_->async_send_request(arm);
-        arm_sent_ = true;
+    if (const auto des = station_.designation()) {
+      if (air_mode_ == static_cast<uint8_t>(cuas::Mode::Idle)) {
+        publish_designation(*des);
+      }
+      const bool waiting_for_flight =
+          air_mode_ <= static_cast<uint8_t>(cuas::Mode::Designated);
+      if (auto_arm_ && waiting_for_flight &&
+          cli_arm_->wait_for_service(std::chrono::milliseconds(0))) {
+        auto arm = std::make_shared<cuas_msgs::srv::RequestArmTakeoff::Request>();
+        arm->track_id = des->track_id;
+        const auto decision = station_.request_arm(arm->track_id);
+        if (decision.accepted) {
+          cli_arm_->async_send_request(arm);
+          arm_sent_ = true;
+        }
       }
     }
     return;
@@ -374,17 +387,7 @@ void GroundNode::maybe_auto() {
   if (!d.accepted) {
     return;
   }
-  cuas_msgs::msg::TargetDesignation msg;
-  msg.header.stamp = now();
-  msg.track_id = d.designation.track_id;
-  msg.designated_at = s_to_stamp(d.designation.designated_at_s);
-  msg.frame = static_cast<uint8_t>(d.designation.frame);
-  msg.last_state = to_msg(d.designation.last_state);
-  msg.covariance = cov_to_array(d.designation.covariance);
-  msg.classification = static_cast<uint8_t>(d.designation.classification);
-  msg.engage_authorized = d.designation.engage_authorized;
-  msg.designation_seq = d.designation.designation_seq;
-  pub_des_->publish(msg);
+  publish_designation(d.designation);
 }
 
 void GroundNode::publish_hitl_outputs() {
@@ -467,11 +470,13 @@ void GroundNode::tick() {
   }
   const double elapsed = t - start_s_;
 
+  const bool radio_drop =
+      SyntheticRadar::sil_radio_dropout(elapsed, dropout_after_s_, dropout_restore_after_s_);
+  if (auto* syn = dynamic_cast<SyntheticRadar*>(radar_.get())) {
+    syn->set_dropout(sil_track_id_, radio_drop);
+  }
   auto plots = radar_->poll(t);
-  if (dropout_after_s_ > 0.0 && elapsed >= dropout_after_s_) {
-    if (auto* syn = dynamic_cast<SyntheticRadar*>(radar_.get())) {
-      syn->set_dropout(sil_track_id_, true);
-    }
+  if (radio_drop) {
     plots.clear();
   }
   station_.ingest_plots(plots, t);
@@ -496,7 +501,7 @@ void GroundNode::tick() {
     pub_truth_->publish(truth);
   }
 
-  if (publish_tracks_) {
+  if (publish_tracks_ && !radio_drop) {
     if (const auto u = station_.make_uplink(t)) {
       cuas_msgs::msg::TrackUpdate m;
       m.header.stamp = now();
@@ -597,16 +602,7 @@ void GroundNode::handle_http(int fd) {
     const bool eng = json_bool(body, "engage_authorized", true);
     const auto d = station_.designate(id, cls, eng, t);
     if (d.accepted) {
-      cuas_msgs::msg::TargetDesignation msg;
-      msg.header.stamp = now();
-      msg.track_id = d.designation.track_id;
-      msg.designated_at = s_to_stamp(d.designation.designated_at_s);
-      msg.last_state = to_msg(d.designation.last_state);
-      msg.covariance = cov_to_array(d.designation.covariance);
-      msg.classification = static_cast<uint8_t>(d.designation.classification);
-      msg.engage_authorized = d.designation.engage_authorized;
-      msg.designation_seq = d.designation.designation_seq;
-      pub_des_->publish(msg);
+      publish_designation(d.designation);
     }
     send(d.accepted ? 200 : 400,
          std::string("{\"accepted\":") + (d.accepted ? "true" : "false") + ",\"reason\":\"" +

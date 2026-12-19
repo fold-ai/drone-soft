@@ -59,6 +59,10 @@ class SyntheticRadar final : public RadarSource {
   void set_dropout(uint64_t track_id, bool drop);
   StationPlot truth(uint64_t track_id) const;
 
+  /// SIL radio hole: mute TrackUpdate after `dropout_after_s` until `restore_after_s`.
+  /// Restore is ignored unless it is strictly later than dropout. `dropout_after_s <= 0` = off.
+  static bool sil_radio_dropout(double elapsed_s, double dropout_after_s, double restore_after_s);
+
   static constexpr uint64_t kDroneId = 42;
   static constexpr uint64_t kBirdId = 7;
   static constexpr uint64_t kPersonId = 99;

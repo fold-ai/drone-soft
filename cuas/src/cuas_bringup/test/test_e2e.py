@@ -15,6 +15,14 @@ import rclpy
 from ament_index_python.packages import get_package_share_directory
 from cuas_msgs.msg import MissionMode, SeekerMeasurement, TrackUpdate
 from launch.launch_description_sources import PythonLaunchDescriptionSource
+from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
+
+# Match C++ nodes: TrackUpdate / SeekerMeasurement are BEST_EFFORT.
+_QOS_BE = QoSProfile(
+    depth=20,
+    reliability=ReliabilityPolicy.BEST_EFFORT,
+    history=HistoryPolicy.KEEP_LAST,
+)
 
 MIDCOURSE = 2
 TERMINAL = 4
@@ -53,8 +61,8 @@ class TestE2eSil(unittest.TestCase):
         tracks = []
         seeker = []
         node.create_subscription(MissionMode, "/cuas/onboard/mission_mode", modes.append, 50)
-        node.create_subscription(TrackUpdate, "/cuas/radio/track_update", tracks.append, 50)
-        node.create_subscription(SeekerMeasurement, "/cuas/seeker/measurement", seeker.append, 50)
+        node.create_subscription(TrackUpdate, "/cuas/radio/track_update", tracks.append, _QOS_BE)
+        node.create_subscription(SeekerMeasurement, "/cuas/seeker/measurement", seeker.append, _QOS_BE)
 
         self.assertTrue(
             _spin_until(node, 8.0, lambda: len(tracks) > 3),

@@ -41,6 +41,7 @@ class GroundNode : public rclcpp::Node {
   void on_seeker(const cuas_msgs::msg::SeekerMeasurement::SharedPtr msg);
   void tick();
   void maybe_auto();
+  void publish_designation(const cuas::Designation& d);
   void publish_hitl_outputs();
   void poll_http();
   int open_http();
@@ -56,6 +57,7 @@ class GroundNode : public rclcpp::Node {
   bool arm_sent_{false};
   bool publish_tracks_{true};
   double dropout_after_s_{0.0};
+  double dropout_restore_after_s_{0.0};
   double abort_after_s_{0.0};
   double start_s_{0.0};
   bool start_set_{false};

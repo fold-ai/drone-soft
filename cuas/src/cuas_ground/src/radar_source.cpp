@@ -48,6 +48,17 @@ void SyntheticRadar::set_dropout(uint64_t track_id, bool drop) {
   }
 }
 
+bool SyntheticRadar::sil_radio_dropout(double elapsed_s, double dropout_after_s,
+                                       double restore_after_s) {
+  if (dropout_after_s <= 0.0 || elapsed_s < dropout_after_s) {
+    return false;
+  }
+  if (restore_after_s > dropout_after_s && elapsed_s >= restore_after_s) {
+    return false;
+  }
+  return true;
+}
+
 StationPlot SyntheticRadar::truth(uint64_t track_id) const {
   for (const auto& t : truths_) {
     if (t.id == track_id) {

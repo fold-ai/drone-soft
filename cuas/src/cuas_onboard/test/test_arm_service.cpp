@@ -21,7 +21,7 @@ TEST_F(ArmServiceTest, RejectThenAcceptAfterDesignation) {
   auto onboard = std::make_shared<cuas_onboard::OnboardNode>();
   auto helper = std::make_shared<rclcpp::Node>("arm_helper");
   auto pub = helper->create_publisher<cuas_msgs::msg::TargetDesignation>(
-      "/cuas/ground/target_designation", 10);
+      "/cuas/ground/target_designation", rclcpp::QoS(1).reliable().transient_local());
   auto cli = helper->create_client<cuas_msgs::srv::RequestArmTakeoff>(
       "/cuas/onboard/request_arm_takeoff");
 

@@ -73,7 +73,7 @@ VisionNode::VisionNode(const rclcpp::NodeOptions& options) : rclcpp::Node("cuas_
   sub_fused_ = create_subscription<cuas_msgs::msg::FusedTrack>(
       "/cuas/onboard/fused_track", qos, std::bind(&VisionNode::on_fused, this, std::placeholders::_1));
   sub_des_ = create_subscription<cuas_msgs::msg::TargetDesignation>(
-      "/cuas/ground/target_designation", rclcpp::QoS(10).reliable(),
+      "/cuas/ground/target_designation", rclcpp::QoS(1).reliable().transient_local(),
       std::bind(&VisionNode::on_des, this, std::placeholders::_1));
   pub_meas_ = create_publisher<cuas_msgs::msg::SeekerMeasurement>("/cuas/seeker/measurement", qos);
   pub_cue_ = create_publisher<cuas_msgs::msg::SeekerMeasurement>("/cuas/seeker/cue", qos);

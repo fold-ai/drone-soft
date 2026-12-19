@@ -78,9 +78,10 @@ OnboardNode::OnboardNode(const rclcpp::NodeOptions& options)
 
   const auto qos = rclcpp::QoS(rclcpp::KeepLast(20)).best_effort();
   const auto qos_rel = rclcpp::QoS(rclcpp::KeepLast(10)).reliable();
+  const auto qos_des = rclcpp::QoS(rclcpp::KeepLast(1)).reliable().transient_local();
 
   sub_des_ = create_subscription<cuas_msgs::msg::TargetDesignation>(
-      "/cuas/ground/target_designation", qos_rel,
+      "/cuas/ground/target_designation", qos_des,
       std::bind(&OnboardNode::on_designation, this, std::placeholders::_1));
   sub_trk_ = create_subscription<cuas_msgs::msg::TrackUpdate>(
       "/cuas/ground/track_update", qos, std::bind(&OnboardNode::on_track, this, std::placeholders::_1));
