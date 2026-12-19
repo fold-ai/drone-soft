@@ -1,8 +1,7 @@
 #include "cuas_core/guidance.hpp"
 
-#include "cuas_core/camera_model.hpp"
+#include "cuas_core/fov_recapture.hpp"
 #include "cuas_core/kinematics.hpp"
-#include "cuas_core/reacquire.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -44,24 +43,29 @@ GuidanceCommand finish(const Ownship& own, const Vec3& a_cmd, const Vec3& v_pref
 }
 
 void apply_reacquire_yaw(GuidanceCommand* c, const Ownship& own, const FusionOutput& tgt,
-                         const SeekerMeasurement* seeker) {
-  PredLos cue;
-  cue.valid = tgt.valid;
-  cue.az_rad = 0.0;
-  cue.el_rad = 0.0;
+                         const SeekerMeasurement* seeker, const GuidanceConfig& cfg) {
+  RecaptureInput in;
+  in.t_now_s = own.t_s;
+  in.own = own;
+  in.designated_track_id = tgt.track_id;
+  in.last_seeker = seeker;
+  TrackUpdate up;
   if (tgt.valid) {
-    const Vec3 r = tgt.state.p - own.state.p;
-    az_el_from_los(r, cue.az_rad, cue.el_rad);
-    cue.range_m = r.norm();
+    up.track_id = tgt.track_id;
+    up.t_valid_s = tgt.t_s;
+    up.state = tgt.state;
+    up.quality = TrackQuality::Confirmed;
+    in.uplink = &up;
   }
-  cue.yaw_rad = own.yaw_rad;
-  CameraModel cam = CameraModel::from_fov(640, 480, 0.35, 0.26);
-  const auto turn = compute_reacquire_turn(own, cue, seeker, cam);
-  if (!turn.valid) {
+  const auto recap = compute_fov_recapture(in, RecaptureConfig{});
+  if (!recap.prediction_valid) {
     return;
   }
-  c->yaw_rad = turn.yaw_cmd_rad;
-  c->yaw_rate_rps = turn.yaw_rate_rps;
+  c->yaw_rad = recap.yaw_rad;
+  c->yaw_rate_rps = recap.yaw_rate_rps;
+  if (recap.needed) {
+    *c = apply_fov_recapture(*c, recap, cfg);
+  }
 }
 
 }  // namespace
@@ -144,12 +148,7 @@ GuidanceCommand compute_guidance(const Ownship& own, const FusionOutput& tgt,
   const Vec3 v_cc = (p_int - own.state.p) / std::max(t_go, 0.25);
   auto cmd = finish(own, a_pn, saturate(v_cc, cfg.v_max_mps), p_int, cfg, t_go, miss, term);
   if (mode == Mode::Reacquire || mode == Mode::CoastSeeker) {
-    apply_reacquire_yaw(&cmd, own, tgt, seeker);
-    // Reacquire is keep-in-FOV / yaw-back, not terminal accel-only PN.
-    if (mode == Mode::Reacquire) {
-      cmd.position_valid = true;
-      cmd.velocity_valid = true;
-    }
+    apply_reacquire_yaw(&cmd, own, tgt, seeker, cfg);
   }
   return cmd;
 }

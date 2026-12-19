@@ -10,18 +10,6 @@
 namespace cuas {
 namespace {
 
-constexpr double kPi = 3.14159265358979323846;
-
-double wrap_pi(double a) {
-  while (a > kPi) {
-    a -= 2.0 * kPi;
-  }
-  while (a < -kPi) {
-    a += 2.0 * kPi;
-  }
-  return a;
-}
-
 Vec3 saturate(const Vec3& v, double mag) {
   const double n = v.norm();
   if (n <= mag || n < 1e-9) {
@@ -197,6 +185,7 @@ GuidanceCommand apply_fov_recapture(GuidanceCommand cmd, const RecaptureCommand&
   }
   cmd.valid = true;
   cmd.yaw_rad = recap.yaw_rad;
+  cmd.yaw_rate_rps = recap.yaw_rate_rps;
   cmd.accel_ned = saturate(recap.accel_ned, gcfg.a_max_mps2);
   cmd.position_valid = false;
   cmd.velocity_valid = false;

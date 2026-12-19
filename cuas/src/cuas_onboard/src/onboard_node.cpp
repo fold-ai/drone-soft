@@ -241,11 +241,15 @@ void OnboardNode::tick() {
     } else if (last_mode_.mode == cuas::Mode::Designated) {
       cmd = cuas::hover_at(ownship_, {0.0, 0.0, gcfg_.cruise_alt_down_m}, gcfg_);
     } else {
-      const bool use_seeker = seeker_.locked || seeker_.associated ||
-                              last_mode_.mode == cuas::Mode::Reacquire ||
-                              last_mode_.mode == cuas::Mode::CoastSeeker;
-      cmd = cuas::compute_guidance(ownship_, fused, gcfg_, last_mode_.mode,
-                                   use_seeker ? &seeker_ : nullptr);
+      const bool recapturing = last_mode_.mode == cuas::Mode::Reacquire ||
+                               last_mode_.mode == cuas::Mode::CoastSeeker || !seeker_.locked;
+      const cuas::SeekerMeasurement* sk = nullptr;
+      if (recapturing && have_last_good_seeker_) {
+        sk = &last_good_seeker_;
+      } else if (seeker_.locked || seeker_.associated) {
+        sk = &seeker_;
+      }
+      cmd = cuas::compute_guidance(ownship_, fused, gcfg_, last_mode_.mode, sk);
     }
     const bool intercepting = !last_mode_.rtb && last_mode_.mode != cuas::Mode::Designated &&
                               last_mode_.mode != cuas::Mode::Idle;

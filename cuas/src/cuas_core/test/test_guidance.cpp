@@ -106,4 +106,14 @@ TEST(Reacquire, YawTowardPredictedLosAfterFovExit) {
   ASSERT_TRUE(cmd.valid);
   EXPECT_LT(cmd.yaw_rate_rps, 0.0);
   EXPECT_NEAR(wrap_pi(cmd.yaw_rad), 0.0, 0.05);
+
+  // Strapdown 90–120°: 0.8 rad heading error is still in FOV; walk further off-frame.
+  Ownship yawed = own;
+  yawed.yaw_rad = 1.20;
+  const auto off = compute_guidance(yawed, tgt, {}, Mode::Reacquire, nullptr);
+  ASSERT_TRUE(off.valid);
+  EXPECT_FALSE(off.position_valid);
+  EXPECT_FALSE(off.velocity_valid);
+  EXPECT_TRUE(off.acceleration_valid);
+  EXPECT_LT(off.yaw_rate_rps, 0.0);
 }
