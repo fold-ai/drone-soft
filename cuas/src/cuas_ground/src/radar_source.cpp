@@ -13,18 +13,20 @@
 
 namespace cuas_ground {
 
-SyntheticRadar::SyntheticRadar() {
+SyntheticRadar::SyntheticRadar() : SyntheticRadar(Config{}) {}
+
+SyntheticRadar::SyntheticRadar(Config cfg) {
   Truth drone;
   drone.id = kDroneId;
-  drone.s.p = {80.0, 2.0, -20.0};
-  drone.s.v = {-12.0, 0.0, 0.0};
+  drone.s.p = {cfg.drone_n, cfg.drone_e, cfg.drone_d};
+  drone.s.v = {cfg.drone_vn, cfg.drone_ve, cfg.drone_vd};
   drone.cls = cuas::Classification::Uas;
   drone.snr_db = 18.f;
 
   Truth bird;
   bird.id = kBirdId;
-  bird.s.p = {60.0, 40.0, -15.0};
-  bird.s.v = {2.0, 8.0, 0.0};
+  bird.s.p = {cfg.bird_n, cfg.bird_e, cfg.bird_d};
+  bird.s.v = {cfg.bird_vn, cfg.bird_ve, cfg.bird_vd};
   bird.cls = cuas::Classification::Bird;
   bird.snr_db = 11.f;
 

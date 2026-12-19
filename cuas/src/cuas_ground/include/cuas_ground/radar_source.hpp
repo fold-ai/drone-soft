@@ -36,7 +36,23 @@ class RadarSource {
 /// Three rural-site tracks: drone (engage candidate), bird (no-fire), person (inhibit).
 class SyntheticRadar final : public RadarSource {
  public:
+  struct Config {
+    double drone_n = 80.0;
+    double drone_e = 2.0;
+    double drone_d = -20.0;
+    double drone_vn = -12.0;
+    double drone_ve = 0.0;
+    double drone_vd = 0.0;
+    double bird_n = 60.0;
+    double bird_e = 40.0;
+    double bird_d = -15.0;
+    double bird_vn = 2.0;
+    double bird_ve = 8.0;
+    double bird_vd = 0.0;
+  };
+
   SyntheticRadar();
+  explicit SyntheticRadar(Config cfg);
   std::vector<StationPlot> poll(double t_now) override;
   const char* name() const override { return "synthetic"; }
 

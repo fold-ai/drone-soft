@@ -93,6 +93,28 @@ TEST(DesignationGate, UplinkOnlyAfterDesignate) {
   EXPECT_NEAR(u->t_valid_s, 1.05 - 0.04, 1e-9);
 }
 
+TEST(SyntheticRadar, HonorsE2eCloseInStartPose) {
+  SyntheticRadar::Config cfg;
+  cfg.drone_n = 28.0;
+  cfg.drone_e = 0.3;
+  cfg.drone_d = -7.0;
+  cfg.drone_vn = -3.0;
+  cfg.bird_n = 22.0;
+  cfg.bird_e = 12.0;
+  cfg.bird_d = -6.0;
+  SyntheticRadar radar(cfg);
+  const auto drone = radar.truth(SyntheticRadar::kDroneId);
+  EXPECT_NEAR(drone.state.p.x(), 28.0, 1e-9);
+  EXPECT_NEAR(drone.state.p.y(), 0.3, 1e-9);
+  EXPECT_NEAR(drone.state.p.z(), -7.0, 1e-9);
+  EXPECT_NEAR(drone.state.v.x(), -3.0, 1e-9);
+  EXPECT_EQ(drone.class_hint, Classification::Uas);
+  const auto bird = radar.truth(SyntheticRadar::kBirdId);
+  EXPECT_NEAR(bird.state.p.x(), 22.0, 1e-9);
+  EXPECT_EQ(bird.class_hint, Classification::Bird);
+  EXPECT_EQ(radar.poll(1.0).size(), 3u);
+}
+
 TEST(DesignationGate, TwentyHertzSeqMonotonic) {
   GroundStation st;
   SyntheticRadar radar;

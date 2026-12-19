@@ -26,9 +26,12 @@ ground_node:
     rate_hz: 20.0
     auto_designate: true
     auto_arm: true
-    ingest_mode: sil_radar
+    auto_deadman: true
+    radar_source: synthetic
+    ingest_mode: synthetic
     inject_bird: true
     uas_sigma_m: 2.0
+    http_port: 0
     classification: 1
     target_n: 28.0
     target_e: 0.3

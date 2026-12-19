@@ -55,6 +55,7 @@ def generate_launch_description() -> LaunchDescription:
                 parameters=[onboard_params],
                 remappings=[
                     ("/cuas/ground/track_update", "/cuas/radio/track_update"),
+                    ("/cuas/ground/operator_command", "/cuas/radio/operator_command"),
                 ],
             ),
             Node(
@@ -124,11 +125,14 @@ def generate_launch_description() -> LaunchDescription:
                     {
                         "auto_designate": auto_designate,
                         "auto_arm": auto_arm,
+                        "auto_deadman": True,
                         "track_id": 42,
                         "classification": 1,
-                        "ingest_mode": "sil_radar",
+                        "radar_source": "synthetic",
+                        "ingest_mode": "synthetic",
                         "inject_bird": True,
                         "uas_sigma_m": 2.0,
+                        "http_port": 0,
                         "target_n": 28.0,
                         "target_e": 0.3,
                         "target_d": -7.0,

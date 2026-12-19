@@ -149,6 +149,18 @@ GroundNode::GroundNode(const rclcpp::NodeOptions& options) : rclcpp::Node("groun
   declare_parameter("ingest_mode", std::string("synthetic"));
   declare_parameter("inject_bird", false);
   declare_parameter("uas_sigma_m", 2.0);
+  declare_parameter("target_n", 80.0);
+  declare_parameter("target_e", 2.0);
+  declare_parameter("target_d", -20.0);
+  declare_parameter("target_vn", -12.0);
+  declare_parameter("target_ve", 0.0);
+  declare_parameter("target_vd", 0.0);
+  declare_parameter("bird_n", 60.0);
+  declare_parameter("bird_e", 40.0);
+  declare_parameter("bird_d", -15.0);
+  declare_parameter("bird_vn", 2.0);
+  declare_parameter("bird_ve", 8.0);
+  declare_parameter("bird_vd", 0.0);
 
   sil_track_id_ = static_cast<uint64_t>(get_parameter("track_id").as_int());
   auto_designate_ = get_parameter("auto_designate").as_bool();
@@ -169,7 +181,20 @@ GroundNode::GroundNode(const rclcpp::NodeOptions& options) : rclcpp::Node("groun
     radar_ = std::make_unique<AsterixUdpStub>(
         static_cast<uint16_t>(get_parameter("asterix_port").as_int()));
   } else {
-    radar_ = std::make_unique<SyntheticRadar>();
+    SyntheticRadar::Config syn;
+    syn.drone_n = get_parameter("target_n").as_double();
+    syn.drone_e = get_parameter("target_e").as_double();
+    syn.drone_d = get_parameter("target_d").as_double();
+    syn.drone_vn = get_parameter("target_vn").as_double();
+    syn.drone_ve = get_parameter("target_ve").as_double();
+    syn.drone_vd = get_parameter("target_vd").as_double();
+    syn.bird_n = get_parameter("bird_n").as_double();
+    syn.bird_e = get_parameter("bird_e").as_double();
+    syn.bird_d = get_parameter("bird_d").as_double();
+    syn.bird_vn = get_parameter("bird_vn").as_double();
+    syn.bird_ve = get_parameter("bird_ve").as_double();
+    syn.bird_vd = get_parameter("bird_vd").as_double();
+    radar_ = std::make_unique<SyntheticRadar>(syn);
   }
   station_.set_radar_source_name(radar_->name());
 
