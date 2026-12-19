@@ -1,0 +1,101 @@
+# NYPD C-UAS interceptor — onboard + visual seeker
+
+> **Repo note:** `gh repo create fold-ai/cuas-interceptor --private` was denied for this agent token (`createRepository`). This stack lives on the **public** `fold-ai/drone-soft` branch `cuas/interceptor` until Zahar moves it to a private repo. Do not merge to `main`.
+
+Remote-site interceptor companion software. **Not** urban overflight. Ground designates a UAS **before takeoff**; the air vehicle flies mid-course on an uplink track (~10 km radio), then switches to onboard seeker-referenced TPN/APN. Effector is a **black-box** `arm` / `fire` / `abort` / `inhibit` stub. No EMP/HPM internals.
+
+Locked architecture: `docs/visual-seeker-stack.md` (Orin NX 16GB seeker, Pi/CM5 GNC-only, YOLOX Apache-2.0, OC-SORT+BYTE, χ² 3-of-5, IMF fusion, packed UDP on RF).
+
+## Packages
+
+| Package | Role |
+| --- | --- |
+| `cuas_msgs` | Message / service ICD |
+| `cuas_core` | Mode machine, TPN/APN, IMF+angle EKF, χ² association, handover gates (no ROS) |
+| `cuas_onboard` | Companion node + two-gate payload proxy |
+| `cuas_ground` | Designate, 20 Hz synthetic `TrackUpdate` |
+| `cuas_vision` | Blob SIL detector, YOLOX ONNX + TensorRT FP16 @1280 (NMS in C++), OC-SORT+BYTE |
+| `cuas_seeker` | `vision_node` on `/camera/image_raw` + mock GNC seeker + synthetic camera |
+| `cuas_radio` | Packed UDP `TrackUpdate` bridge (10 km hop). Cyclone stays on LAN |
+| `cuas_px4_adapter` | SIL offboard sink (uXRCE-DDS contract: terminal accel-only NaN p/v) |
+| `cuas_bringup` | SIL launch + `config/handover.yaml` |
+
+## Build (ROS 2 Jazzy)
+
+```bash
+source /opt/ros/jazzy/setup.bash
+export CC=gcc CXX=g++              # if /usr/bin/c++ is clang without libstdc++
+cd <workspace>
+colcon build --symlink-install
+source install/setup.bash
+colcon test --event-handlers console_direct+
+```
+
+System deps: `libeigen3-dev`, `libopencv-dev`, `ros-jazzy-rclcpp`, `ros-jazzy-sensor-msgs`, Cyclone DDS (Jazzy default).
+
+## Run SIL
+
+Default: mock seeker (GNC). Vision L0: synthetic camera → `/camera/image_raw` → blob/YOLOX node.
+
+```bash
+ros2 launch cuas_bringup sil.launch.py
+ros2 launch cuas_bringup sil.launch.py use_vision:=true
+ros2 launch cuas_bringup sil.launch.py use_radio_bridge:=true   # DDS on LAN, packed UDP loopback
+ros2 launch cuas_bringup gz_l1.launch.py                        # X500 camera mule; not 10 km airframe
+```
+
+MCAP: `src/cuas_bringup/config/mcap_evidence.yaml` (native chunk Zstd). Record `/cuas/*` + compressed images, not raw 4K.
+
+## Tests
+
+| Case | Where |
+| --- | --- |
+| No arm without designation | `SilScenarios.NoFlyWithoutDesignation` |
+| Mid-course on uplink | `SilScenarios.MidcourseOnUplink` |
+| Dual-condition handover (acquire AND capture) | `HandoverGates.DualConditionNeedsCapture` |
+| 3-of-5 / χ² / ambiguity | `cuas_core` `VisionAssoc`, `MnConfirm` |
+| 10 km stays mid-course | `SilScenarios.TenKmUplinkLatencyStaysMidcourse`, `VisionPipeline.TenKmCueDoesNotLock` |
+| Lost lock COAST_SEEKER → REACQUIRE → ABORT | `ModeMachine.LostLockGoesCoastSeekerThenReacquire` |
+| Person inhibit fail-closed; bird no-fire | `ModeMachine.PersonClassAbortsFailClosed` |
+| Fusion keeps uplink range; IMF vs naive R=P | `Fusion.SeekerAnglesKeepUplinkRange`, `Fusion.ImfNotNaiveRP` |
+| Terminal accel-only | `Guidance.TerminalAccelOnlyUsesFusedRange` |
+| Packed UDP TrackUpdate | `cuas_radio` `PackedTrack` |
+| Synthetic handover / loss-of-lock | `cuas_vision` `VisionPipeline` |
+| YOLOX decode / NMS / letterbox (no Ultralytics) | `cuas_vision` `YoloxDecode` |
+| TensorRT factory fail-closed | `cuas_vision` `TensorRtFactory` |
+
+## Mode machine
+
+`IDLE → DESIGNATED → MIDCOURSE ⇄ COAST_UPLINK → TERMINAL ⇄ COAST_SEEKER → REACQUIRE → ENGAGE_WINDOW → ABORT → RTB`
+
+- `TERMINAL` only on **dual AND**: seeker acquire (3-of-5 χ², class=UAS) **and** PN capture, uplink not lost, inhibits clear. Not a range-only trigger. Not a one-frame YOLO box.
+- Seeker lost: **COAST_SEEKER** (no fire) → **REACQUIRE** (global detect gated by uplink LOS) → **ABORT**. Never skip to abort on one glitch.
+- Bird class: no TERMINAL / no fire; do not delete the radar track. Person class: `inhibit_people`, fail-closed.
+- Range through terminal is the **fused uplink**. Monocular bbox is not range (`range_valid=false`).
+
+## Datalink
+
+- Companion LAN and ground LAN: **ROS 2 Jazzy + Cyclone DDS**.
+- 10 km hop: **packed UDP** (`cuas_radio` `PackedTrackUpdate`), one datagram per `TrackUpdate`. **No DDS discovery over RF.**
+- Predict every packet from `t_valid`. Never treat latest packet as now.
+
+## PX4
+
+uXRCE-DDS (`px4_msgs`), not MAVROS. Mid-course: position+velocity+accel feedforward. Terminal: **acceleration only**, position/velocity **NaN**. Setpoints ~50 Hz. Heartbeat ~10 Hz. SIL sink is a point-mass stand-in.
+
+## Pi vs Orin
+
+| Computer | Role |
+| --- | --- |
+| **Jetson Orin NX 16GB** | Seeker: YOLOX TensorRT FP16 @1280, NMS in our C++, fusion/GNC may co-reside |
+| **Raspberry Pi / CM5** | Comms + GNC only. CPU YOLO is not a terminal loop. No Hailo as the program seeker |
+
+Detector: **YOLOX** (Apache-2.0) or original RT-DETR. **Not** Ultralytics (AGPL). **Not** Isaac ROS. SIL fallback: OpenCV blob on `/camera/image_raw`.
+
+## Real vs stub
+
+**Real in this branch:** ICD, arm gate, dual-condition mode machine with COAST_SEEKER/REACQUIRE, IMF uplink + sequential angle EKF, TPN/APN, χ² 3-of-5, OC-SORT+BYTE, blob SIL detector, YOLOX Megvii letterbox + decode + **CPU NMS**, TensorRT FP16 load/infer path (when JetPack is present), packed UDP radio (latest-wins), accel-only PX4 contract, two-gate payload AND, synthetic `/camera/image_raw` L0, Gazebo L1 launch wrapper (mule).
+
+**Stub / later:** A trained YOLOX-S P2 ONNX on this tree, Kalibr-measured `T_cam_imu`, live PX4 `gz_x500_mono_cam` world (set `PX4_GZ_LAUNCH`), v4l2loopback L2, ground IMM-EKF on radar plots, live Silvus, independent inhibit MCU, any EM payload internals (never in-tree).
+
+Orin engine build: `docs/tensorrt-yolox.md` and `tools/build_yolox_engine.py`.

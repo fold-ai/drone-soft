@@ -1,0 +1,75 @@
+cmake_minimum_required(VERSION 3.16)
+project(cuas_host_test LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# This cloud image's clang++ cannot find libstdc++; use: export CC=gcc CXX=g++
+
+find_package(GTest REQUIRED)
+enable_testing()
+
+set(CUAS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+set(CORE_SRC "${CUAS_ROOT}/src/cuas_core")
+set(VISION_SRC "${CUAS_ROOT}/src/cuas_vision")
+set(RADIO_INC "${CUAS_ROOT}/src/cuas_radio/include")
+
+add_executable(test_yolox_decode
+  ${VISION_SRC}/src/yolox_decode.cpp
+  test_yolox_decode_host.cpp
+)
+target_include_directories(test_yolox_decode PRIVATE ${VISION_SRC}/include)
+target_link_libraries(test_yolox_decode PRIVATE GTest::gtest GTest::gtest_main)
+add_test(NAME yolox_decode COMMAND test_yolox_decode)
+
+find_package(Eigen3 QUIET)
+if(Eigen3_FOUND)
+  add_library(cuas_core_host
+    ${CORE_SRC}/src/kinematics.cpp
+    ${CORE_SRC}/src/arm_gate.cpp
+    ${CORE_SRC}/src/mode_machine.cpp
+    ${CORE_SRC}/src/fusion.cpp
+    ${CORE_SRC}/src/guidance.cpp
+    ${CORE_SRC}/src/geofence.cpp
+    ${CORE_SRC}/src/seeker_interface.cpp
+    ${CORE_SRC}/src/point_mass.cpp
+    ${CORE_SRC}/src/camera_model.cpp
+    ${CORE_SRC}/src/vision_assoc.cpp
+    ${CORE_SRC}/src/handover_gates.cpp
+  )
+  target_include_directories(cuas_core_host PUBLIC ${CORE_SRC}/include)
+  target_link_libraries(cuas_core_host PUBLIC Eigen3::Eigen)
+
+  foreach(t arm_gate mode_machine guidance fusion sil_scenarios vision_assoc handover_gates)
+    add_executable(test_${t} ${CORE_SRC}/test/test_${t}.cpp)
+    target_link_libraries(test_${t} PRIVATE cuas_core_host GTest::gtest GTest::gtest_main)
+    add_test(NAME ${t} COMMAND test_${t})
+  endforeach()
+
+  add_executable(test_packed_track ${CUAS_ROOT}/src/cuas_radio/test/test_packed_track.cpp)
+  target_link_libraries(test_packed_track PRIVATE cuas_core_host GTest::gtest GTest::gtest_main)
+  target_include_directories(test_packed_track PRIVATE ${RADIO_INC})
+  add_test(NAME packed_track COMMAND test_packed_track)
+endif()
+
+find_package(OpenCV QUIET COMPONENTS core imgproc dnn videoio)
+if(OpenCV_FOUND AND TARGET cuas_core_host)
+  add_library(cuas_vision_host
+    ${VISION_SRC}/src/blob_detector.cpp
+    ${VISION_SRC}/src/onnx_yolo_detector.cpp
+    ${VISION_SRC}/src/tensorrt_detector.cpp
+    ${VISION_SRC}/src/yolox_decode.cpp
+    ${VISION_SRC}/src/frame_source.cpp
+    ${VISION_SRC}/src/ocsort.cpp
+    ${VISION_SRC}/src/pipeline.cpp
+  )
+  target_include_directories(cuas_vision_host PUBLIC ${VISION_SRC}/include)
+  target_link_libraries(cuas_vision_host PUBLIC cuas_core_host ${OpenCV_LIBS})
+
+  add_executable(test_vision_pipeline ${VISION_SRC}/test/test_vision_pipeline.cpp)
+  target_link_libraries(test_vision_pipeline PRIVATE cuas_vision_host GTest::gtest GTest::gtest_main)
+  add_test(NAME vision_pipeline COMMAND test_vision_pipeline)
+
+  add_executable(test_yolox_decode_full ${VISION_SRC}/test/test_yolox_decode.cpp)
+  target_link_libraries(test_yolox_decode_full PRIVATE cuas_vision_host GTest::gtest GTest::gtest_main)
+  add_test(NAME yolox_decode_full COMMAND test_yolox_decode_full)
+endif()

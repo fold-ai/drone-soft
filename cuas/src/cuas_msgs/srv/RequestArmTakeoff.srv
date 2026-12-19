@@ -1,0 +1,6 @@
+# Rejected unless a valid TargetDesignation is latched onboard.
+uint64 track_id
+---
+bool accepted
+string reason
+uint8 mode

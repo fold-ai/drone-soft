@@ -1,0 +1,13 @@
+# L1 SIL scoring (Gazebo Harmonic + PX4 gz_x500_mono_cam mule).
+# Not a 10 km tailsitter energy budget. FOV containment vs mid-course miss.
+l1:
+  interceptor_model: gz_x500_mono_cam
+  target_model: gz_x500
+  mule_only: true
+  fov_az_rad: 1.745
+  fov_el_rad: 1.22
+  r_seeker_lock_m: 400.0
+  score:
+    fov_contain_k_sigma: 3.0
+    heading_error_max_rad: 0.15
+    miss_envelope_m: 8.0

@@ -1,0 +1,29 @@
+#include "cuas_core/point_mass.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace cuas {
+
+void PointMass3Dof::step(double dt, const Vec3& v_cmd, const Vec3& a_ff, double tau_v,
+                         double v_max, double a_max) {
+  const double tau = std::max(tau_v, 0.05);
+  Vec3 a = (v_cmd - state.v) / tau + a_ff;
+  const double an = a.norm();
+  if (an > a_max && an > 1e-9) {
+    a *= a_max / an;
+  }
+  state.v += a * dt;
+  const double vn = state.v.norm();
+  if (vn > v_max && vn > 1e-9) {
+    state.v *= v_max / vn;
+  }
+  state.p += state.v * dt;
+  state.a = a;
+  state.accel_valid = true;
+  if (state.v.head<2>().norm() > 0.3) {
+    yaw = std::atan2(state.v.y(), state.v.x());
+  }
+}
+
+}  // namespace cuas

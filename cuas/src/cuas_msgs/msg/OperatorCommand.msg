@@ -1,0 +1,6 @@
+# Ground operator / safety processor commands.
+# 0 none, 1 designate, 2 arm, 3 abort, 4 inhibit, 5 clear_inhibit, 6 fire
+std_msgs/Header header
+uint8 command
+uint64 track_id
+string note
