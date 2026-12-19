@@ -1,6 +1,8 @@
 #include "cuas_core/guidance.hpp"
 
+#include "cuas_core/camera_model.hpp"
 #include "cuas_core/kinematics.hpp"
+#include "cuas_core/reacquire.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -39,6 +41,27 @@ GuidanceCommand finish(const Ownship& own, const Vec3& a_cmd, const Vec3& v_pref
   c.velocity_valid = !accel_only;
   c.acceleration_valid = true;
   return c;
+}
+
+void apply_reacquire_yaw(GuidanceCommand* c, const Ownship& own, const FusionOutput& tgt,
+                         const SeekerMeasurement* seeker) {
+  PredLos cue;
+  cue.valid = tgt.valid;
+  cue.az_rad = 0.0;
+  cue.el_rad = 0.0;
+  if (tgt.valid) {
+    const Vec3 r = tgt.state.p - own.state.p;
+    az_el_from_los(r, cue.az_rad, cue.el_rad);
+    cue.range_m = r.norm();
+  }
+  cue.yaw_rad = own.yaw_rad;
+  CameraModel cam = CameraModel::from_fov(640, 480, 0.35, 0.26);
+  const auto turn = compute_reacquire_turn(own, cue, seeker, cam);
+  if (!turn.valid) {
+    return;
+  }
+  c->yaw_rad = turn.yaw_cmd_rad;
+  c->yaw_rate_rps = turn.yaw_rate_rps;
 }
 
 }  // namespace
@@ -119,7 +142,16 @@ GuidanceCommand compute_guidance(const Ownship& own, const FusionOutput& tgt,
   }
 
   const Vec3 v_cc = (p_int - own.state.p) / std::max(t_go, 0.25);
-  return finish(own, a_pn, saturate(v_cc, cfg.v_max_mps), p_int, cfg, t_go, miss, term);
+  auto cmd = finish(own, a_pn, saturate(v_cc, cfg.v_max_mps), p_int, cfg, t_go, miss, term);
+  if (mode == Mode::Reacquire || mode == Mode::CoastSeeker) {
+    apply_reacquire_yaw(&cmd, own, tgt, seeker);
+    // Reacquire is keep-in-FOV / yaw-back, not terminal accel-only PN.
+    if (mode == Mode::Reacquire) {
+      cmd.position_valid = true;
+      cmd.velocity_valid = true;
+    }
+  }
+  return cmd;
 }
 
 }  // namespace cuas

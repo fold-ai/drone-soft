@@ -105,7 +105,12 @@ TEST(ModeMachine, LostLockGoesCoastSeekerThenReacquire) {
   o = mm.step(in);
   EXPECT_EQ(o.mode, Mode::Reacquire);
   EXPECT_FALSE(o.fire_ok);
-  in.t_s = 2.1;
+  in.t_s = 5.0;
+  in.uplink_fresh = true;
+  o = mm.step(in);
+  EXPECT_EQ(o.mode, Mode::Reacquire);  // cue valid → keep yawing, not abort
+  in.uplink_fresh = false;
+  in.t_s = 5.5;
   o = mm.step(in);
   EXPECT_EQ(o.mode, Mode::Abort);
 }

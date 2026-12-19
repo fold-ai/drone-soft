@@ -77,6 +77,22 @@ TEST(VisionAssoc, AmbiguityRejectsTwoInGate) {
   EXPECT_FALSE(r.ok);
 }
 
+TEST(VisionAssoc, BirdNeverAssociates) {
+  const auto cam = CameraModel::from_fov(640, 480, 0.35, 0.26);
+  PredLos cue;
+  cue.valid = true;
+  cue.az_rad = 0.0;
+  cue.el_rad = 0.0;
+  ImageDetection b;
+  cam.project(0.0, 0.0, b.u, b.v);
+  b.score = 0.99;
+  b.w = 20;
+  b.h = 16;
+  b.class_id = static_cast<uint8_t>(Classification::Bird);
+  HandoverConfig cfg;
+  EXPECT_FALSE(associate_to_uplink({b}, cue, cam, cfg).ok);
+}
+
 TEST(VisionAssoc, PersonNeverAssociates) {
   const auto cam = CameraModel::from_fov(640, 480, 0.35, 0.26);
   PredLos cue;

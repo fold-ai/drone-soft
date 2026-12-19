@@ -21,4 +21,7 @@ double closing_speed(const Vec3& r, const Vec3& v_rel);
 
 double time_to_go(const Vec3& r, const Vec3& v_rel, double fallback_speed);
 
+/// Wrap to (−π, π].
+double wrap_pi(double a);
+
 }  // namespace cuas

@@ -36,6 +36,18 @@ void OcSort::reset() {
   next_id_ = 1;
 }
 
+void OcSort::compensate_yaw(double d_yaw_rad, const cuas::CameraModel& cam) {
+  if (std::abs(d_yaw_rad) < 1e-6) {
+    return;
+  }
+  // Ownship yaw+ (toward east): world-fixed target slides left in the image.
+  const double du = -cam.fx * std::tan(d_yaw_rad);
+  for (auto& t : tracks_) {
+    t.box.u += du;
+    t.vu = 0.0;
+  }
+}
+
 void OcSort::predict() {
   for (auto& t : tracks_) {
     t.box.u += t.vu;

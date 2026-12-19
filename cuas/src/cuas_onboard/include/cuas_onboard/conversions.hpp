@@ -122,6 +122,8 @@ inline cuas::SeekerMeasurement from_msg(const cuas_msgs::msg::SeekerMeasurement&
   s.nis = m.nis;
   s.confirm_hits = m.confirm_hits;
   s.ambiguous = m.ambiguous;
+  s.in_fov = m.in_fov;
+  s.yaw_err_rad = m.yaw_err_rad;
   return s;
 }
 

@@ -143,6 +143,8 @@ void VisionNode::on_image(const sensor_msgs::msg::Image::SharedPtr msg) {
   m.nis = s.nis;
   m.confirm_hits = s.confirm_hits;
   m.ambiguous = s.ambiguous;
+  m.in_fov = s.in_fov;
+  m.yaw_err_rad = s.yaw_err_rad;
   pub_meas_->publish(m);
 }
 

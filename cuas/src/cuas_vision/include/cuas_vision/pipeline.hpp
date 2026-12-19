@@ -17,7 +17,7 @@ struct PipelineConfig {
   cuas::HandoverGates gates;
   /// Ported from drone-soft tracking/class_map LockAcceptance (UAS/bird/person IDs).
   cuas::LockAcceptance lock;
-  double wingspan_m = 0.40;
+  double wingspan_m = 1.50;
   bool dnn_idle_in_midcourse = true;
 };
 
@@ -41,6 +41,8 @@ class VisionPipeline {
   bool have_last_ = false;
   double last_meas_t_ = -1.0;
   cuas::SeekerMeasurement last_good_{};
+  double last_yaw_ = 0.0;
+  bool have_yaw_ = false;
 };
 
 }  // namespace cuas_vision

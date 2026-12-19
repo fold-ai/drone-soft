@@ -1,5 +1,7 @@
+#include "cuas_core/camera_model.hpp"
 #include "cuas_core/guidance.hpp"
 #include "cuas_core/kinematics.hpp"
+#include "cuas_core/reacquire.hpp"
 
 #include <gtest/gtest.h>
 
@@ -75,4 +77,33 @@ TEST(Kinematics, PredictUsesTvalidNotNow) {
   s.v = {10, 0, 0};
   const auto p = cv_predict(s, 0.2);
   EXPECT_NEAR(p.p.x(), 2.0, 1e-9);
+}
+
+TEST(Reacquire, YawTowardPredictedLosAfterFovExit) {
+  Ownship own;
+  own.valid = true;
+  own.state.p = {0, 0, -20};
+  own.yaw_rad = 0.8;  // nose well right of the target at +x
+  PredLos cue;
+  cue.valid = true;
+  cue.az_rad = 0.0;
+  cue.el_rad = 0.0;
+  cue.yaw_rad = own.yaw_rad;
+  cue.range_m = 80.0;
+  const auto cam = CameraModel::from_fov(640, 480, 0.35, 0.26);
+  const auto turn = compute_reacquire_turn(own, cue, nullptr, cam);
+  ASSERT_TRUE(turn.valid);
+  EXPECT_TRUE(turn.off_fov);
+  EXPECT_LT(turn.az_body_rad, -0.3);  // target left of nose → yaw left
+  EXPECT_LT(turn.yaw_rate_rps, 0.0);
+  EXPECT_NEAR(turn.yaw_cmd_rad, 0.0, 1e-9);
+
+  FusionOutput tgt;
+  tgt.valid = true;
+  tgt.state.p = {80, 0, -20};
+  tgt.range_m = 80.0;
+  const auto cmd = compute_guidance(own, tgt, {}, Mode::Reacquire, nullptr);
+  ASSERT_TRUE(cmd.valid);
+  EXPECT_LT(cmd.yaw_rate_rps, 0.0);
+  EXPECT_NEAR(wrap_pi(cmd.yaw_rad), 0.0, 0.05);
 }

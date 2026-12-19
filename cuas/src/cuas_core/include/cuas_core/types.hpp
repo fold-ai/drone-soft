@@ -129,6 +129,8 @@ struct SeekerMeasurement {
   double nis = 0.0;
   uint8_t confirm_hits = 0;
   bool ambiguous = false;
+  bool in_fov = false;
+  double yaw_err_rad = 0.0;  // body az of predicted LOS; + = target right of boresight
 };
 
 struct Ownship {
@@ -166,6 +168,7 @@ struct GuidanceCommand {
   bool position_valid = true;
   bool velocity_valid = true;
   bool acceleration_valid = true;
+  double yaw_rate_rps = 0.0;  // body-rate analog for REACQUIRE / keep-in-FOV
 };
 
 struct GuidanceConfig {

@@ -221,8 +221,11 @@ void OnboardNode::tick() {
     } else if (last_mode_.mode == cuas::Mode::Designated) {
       cmd = cuas::hover_at(ownship_, {0.0, 0.0, gcfg_.cruise_alt_down_m}, gcfg_);
     } else {
+      const bool use_seeker = seeker_.locked || seeker_.associated ||
+                              last_mode_.mode == cuas::Mode::Reacquire ||
+                              last_mode_.mode == cuas::Mode::CoastSeeker;
       cmd = cuas::compute_guidance(ownship_, fused, gcfg_, last_mode_.mode,
-                                   seeker_.locked ? &seeker_ : nullptr);
+                                   use_seeker ? &seeker_ : nullptr);
     }
   }
 
@@ -241,6 +244,7 @@ void OnboardNode::tick() {
                    cmd.velocity_valid ? cmd.vel_ned.z() : nan};
     sp.acceleration = {cmd.accel_ned.x(), cmd.accel_ned.y(), cmd.accel_ned.z()};
     sp.yaw = cmd.yaw_rad;
+    sp.yawspeed = cmd.yaw_rate_rps;
     sp.frame = 0;
     pub_sp_->publish(sp);
   }

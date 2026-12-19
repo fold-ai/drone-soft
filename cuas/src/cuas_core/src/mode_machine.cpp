@@ -162,13 +162,18 @@ ModeOutput ModeMachine::step(const ModeInput& in) {
         reacquire_start_s_ = -1.0;
         return fill("reacquired; terminal");
       }
+      if (in.uplink_fresh) {
+        // Cue still valid: keep yawing toward predicted LOS. Not lost forever.
+        reacquire_start_s_ = in.t_s;
+        return fill("REACQUIRE; yaw toward predicted LOS (uplink+last seeker), no fire");
+      }
       if (reacquire_start_s_ < 0.0) {
         reacquire_start_s_ = in.t_s;
       }
       if ((in.t_s - reacquire_start_s_) > cfg_.t_acq_window_s) {
-        return abort("lost-lock: reacquire window expired");
+        return abort("lost-lock: reacquire window expired without uplink");
       }
-      return fill("REACQUIRE; global detect gated by uplink LOS, no fire");
+      return fill("REACQUIRE; uplink stale, holding window");
 
     case Mode::EngageWindow:
       if (in.inhibit_people || in.class_person || in.inhibit_ground) {

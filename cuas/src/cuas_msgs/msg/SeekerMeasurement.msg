@@ -20,3 +20,5 @@ uint8 classification         # 0 unknown 1 uas 2 bird 3 friendly 4 person
 float64 nis                  # χ² image-plane NIS
 uint8 confirm_hits           # hits in the M-of-N window
 bool ambiguous               # two detections in the cue gate this frame
+bool in_fov                  # predicted LOS projects into the camera
+float64 yaw_err_rad          # body az of predicted LOS; + = target right of boresight

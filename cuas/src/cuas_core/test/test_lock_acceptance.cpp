@@ -35,3 +35,18 @@ TEST(LockAcceptance, NotShahedTaxonomy) {
   EXPECT_FALSE(a.classAllowedForLock(static_cast<uint8_t>(Classification::Unknown)));
   EXPECT_TRUE(a.classAllowedForLock(static_cast<uint8_t>(Classification::Uas)));
 }
+
+TEST(LockAcceptance, Group1And2BoxScaleNotBird) {
+  LockAcceptance a;
+  const float fx = 1818.f;
+  const float range = 80.f;
+  const float span_1m = fx * 1.0f / range;
+  const float span_3m = fx * 3.0f / range;
+  const float span_bird = fx * 0.25f / range;
+  EXPECT_TRUE(a.sizeClassOk(span_1m, span_1m, range, fx));
+  EXPECT_TRUE(a.sizeClassOk(span_3m, span_3m * 1.1f, range, fx));
+  EXPECT_FALSE(a.sizeClassOk(span_bird, span_bird, range, fx));
+  EXPECT_TRUE(a.acceptAutoBox(LockAcceptance::kUas, 0.9f, span_1m, span_1m, 640, 480, range, fx));
+  EXPECT_TRUE(a.acceptAutoBox(LockAcceptance::kUas, 0.9f, span_3m, span_3m, 640, 480, range, fx));
+  EXPECT_FALSE(a.acceptAutoBox(LockAcceptance::kUas, 0.9f, span_bird, span_bird, 640, 480, range, fx));
+}

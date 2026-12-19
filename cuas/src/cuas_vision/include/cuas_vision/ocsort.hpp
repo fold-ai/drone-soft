@@ -26,6 +26,11 @@ class OcSort {
 
   std::vector<Track> update(const std::vector<cuas::ImageDetection>& dets);
 
+  /// Shift pixel tracks when ownship yaw changes so a heading slew is not a miss.
+  void compensate_yaw(double d_yaw_rad, const cuas::CameraModel& cam);
+
+  const std::vector<Track>& tracks() const { return tracks_; }
+
   void reset();
 
  private:

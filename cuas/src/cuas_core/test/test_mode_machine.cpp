@@ -101,6 +101,34 @@ TEST(ModeMachine, AbortOnOperator) {
   EXPECT_EQ(o.mode, Mode::Abort);
 }
 
+TEST(ModeMachine, FovExitThenYawBackReacquire) {
+  ModeConfig cfg;
+  cfg.t_coast_seeker_fallback_s = 0.2;
+  cfg.r_seeker_min_m = 1.0;
+  ModeMachine mm(cfg);
+  auto in = base(0);
+  mm.step(in);
+  in.arm_takeoff_granted = true;
+  in.uplink_fresh = true;
+  mm.step(in);
+  in.seeker_lock = true;
+  in.seeker_range_m = 40.0;
+  in.seeker_quality = 0.9;
+  in.capture_ok = true;
+  EXPECT_EQ(mm.step(in).mode, Mode::Terminal);
+  in.seeker_lock = false;
+  in.t_s = 1.0;
+  EXPECT_EQ(mm.step(in).mode, Mode::CoastSeeker);
+  in.t_s = 1.3;
+  EXPECT_EQ(mm.step(in).mode, Mode::Reacquire);
+  in.t_s = 4.0;
+  in.uplink_fresh = true;
+  EXPECT_EQ(mm.step(in).mode, Mode::Reacquire);
+  in.seeker_lock = true;
+  auto o = mm.step(in);
+  EXPECT_EQ(o.mode, Mode::Terminal);
+}
+
 TEST(ModeMachine, CoastToTerminalIfSeekerLocks) {
   ModeConfig cfg;
   cfg.r_seeker_min_m = 1.0;

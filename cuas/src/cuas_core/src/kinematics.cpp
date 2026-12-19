@@ -79,6 +79,8 @@ double closing_speed(const Vec3& r, const Vec3& v_rel) {
   return -r.dot(v_rel) / n;
 }
 
+double wrap_pi(double a) { return std::atan2(std::sin(a), std::cos(a)); }
+
 double time_to_go(const Vec3& r, const Vec3& v_rel, double fallback_speed) {
   const double range = r.norm();
   const double vc = closing_speed(r, v_rel);

@@ -2,6 +2,7 @@
 
 #include "cuas_core/types.hpp"
 
+#include <cmath>
 #include <cstdint>
 
 namespace cuas {
@@ -19,6 +20,9 @@ struct CameraModel {
   /// Boresight along body-x (yaw). u right, v down. az/el relative to boresight.
   bool project(double az_cam, double el_cam, double& u, double& v) const;
   void unproject(double u, double v, double& az_cam, double& el_cam) const;
+
+  double half_fov_az() const { return std::atan(cx / std::max(fx, 1e-6)); }
+  double half_fov_el() const { return std::atan(cy / std::max(fy, 1e-6)); }
 };
 
 struct ImageDetection {

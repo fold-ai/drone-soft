@@ -1,4 +1,5 @@
 #include "cuas_vision/pipeline.hpp"
+#include "cuas_vision/detector.hpp"
 #include "cuas_vision/frame_source.hpp"
 #include "cuas_vision/ocsort.hpp"
 
@@ -15,7 +16,15 @@ void sil_lock_gates(PipelineConfig* cfg) {
   cfg->lock.min_box_side_px = 2.f;
   cfg->lock.lock_quality_min = 0.15f;
   cfg->lock.associate_conf_min = 0.10f;
+  cfg->lock.enforce_size_class = false;
 }
+
+class FakeDetector final : public Detector {
+ public:
+  std::vector<ImageDetection> next;
+  std::vector<ImageDetection> detect(const cv::Mat&) override { return next; }
+  std::string backend() const override { return "fake"; }
+};
 }  // namespace
 
 TEST(OcSort, TracksMovingBox) {
@@ -141,7 +150,8 @@ TEST(VisionPipeline, CoastHoldsAssociatedThenDrops) {
   const auto empty = scene.render(own, tgt, false);
   const auto coast = pipe.process(empty, 0.40, cue, true);
   EXPECT_TRUE(coast.associated);
-  EXPECT_FALSE(coast.locked);
+  EXPECT_TRUE(coast.in_fov);
+  EXPECT_TRUE(coast.locked);  // brief miss, predicted LOS still in FOV
 
   const auto dropped = pipe.process(empty, 0.40 + 0.51, cue, true);
   EXPECT_FALSE(dropped.associated);
@@ -171,4 +181,180 @@ TEST(VisionPipeline, ProductionGatesRejectTinyBlob) {
     ever = ever || pipe.process(img, 0.025 * i, cue, true).locked;
   }
   EXPECT_FALSE(ever);
+}
+
+TEST(OcSort, YawCompensateShiftsLeft) {
+  OcSort tr;
+  ImageDetection d;
+  d.u = 320;
+  d.v = 240;
+  d.w = 20;
+  d.h = 16;
+  d.score = 0.9;
+  tr.update({d});
+  const auto cam = CameraModel::from_fov(640, 480, 0.35, 0.26);
+  tr.compensate_yaw(0.1, cam);
+  ASSERT_FALSE(tr.tracks().empty());
+  EXPECT_LT(tr.tracks().front().box.u, 320.0);
+}
+
+TEST(VisionPipeline, BirdRejectsLock) {
+  const auto cam = CameraModel::from_fov(640, 480, 0.35, 0.26);
+  PipelineConfig cfg;
+  cfg.cam = cam;
+  cfg.handover.r_seeker_m = 400.0;
+  cfg.handover.min_range_m = 25.0;
+  cfg.handover.min_quality = 0.2;
+  sil_lock_gates(&cfg);
+  auto fake = std::make_unique<FakeDetector>();
+  FakeDetector* raw = fake.get();
+  VisionPipeline pipe(std::move(fake), cfg);
+  ImageDetection bird;
+  cam.project(0.0, 0.0, bird.u, bird.v);
+  bird.w = 24;
+  bird.h = 18;
+  bird.score = 0.99;
+  bird.class_id = static_cast<uint8_t>(Classification::Bird);
+  raw->next = {bird};
+  Ownship own;
+  own.valid = true;
+  own.state.p = {0, 0, -20};
+  KinematicState tgt;
+  tgt.p = {80, 0, -20};
+  const auto cue = predict_los(own, tgt, 3);
+  cv::Mat img(480, 640, CV_8UC3, cv::Scalar(200, 200, 200));
+  bool locked = false;
+  cuas::Classification last = Classification::Unknown;
+  for (int i = 0; i < 10; ++i) {
+    const auto m = pipe.process(img, 0.025 * i, cue, true);
+    locked = locked || m.locked;
+    last = m.classification;
+  }
+  EXPECT_FALSE(locked);
+  EXPECT_EQ(last, Classification::Bird);
+}
+
+TEST(VisionPipeline, OneMeterAndThreeMeterLockBirdSizeDoesNot) {
+  const auto cam = CameraModel::from_fov(640, 480, 0.35, 0.26);
+  auto run = [&](double size_m) {
+    PipelineConfig cfg;
+    cfg.cam = cam;
+    cfg.handover.r_seeker_m = 400.0;
+    cfg.handover.min_range_m = 25.0;
+    cfg.handover.min_quality = 0.2;
+    cfg.handover.los_gate_rad = 0.08;
+    cfg.handover.sigma_px = 16.0;
+    cfg.gates.q_lock_min = 0.2;
+    sil_lock_gates(&cfg);
+    cfg.lock.enforce_size_class = true;
+    auto fake = std::make_unique<FakeDetector>();
+    FakeDetector* raw = fake.get();
+    VisionPipeline pipe(std::move(fake), cfg);
+    Ownship own;
+    own.valid = true;
+    own.state.p = {0, 0, -20};
+    KinematicState tgt;
+    tgt.p = {80, 0, -20};
+    const auto cue = predict_los(own, tgt, 11);
+    ImageDetection d;
+    cam.project(0.0, 0.0, d.u, d.v);
+    d.w = d.h = cam.fx * size_m / std::max(cue.range_m, 1.0);
+    d.score = 0.95;
+    d.class_id = static_cast<uint8_t>(Classification::Uas);
+    raw->next = {d};
+    cv::Mat img(480, 640, CV_8UC3, cv::Scalar(200, 200, 200));
+    bool locked = false;
+    for (int i = 0; i < 14; ++i) {
+      locked = locked || pipe.process(img, 0.025 * i, cue, true).locked;
+    }
+    return locked;
+  };
+  EXPECT_TRUE(run(1.0));
+  EXPECT_TRUE(run(3.0));
+  EXPECT_FALSE(run(0.25));
+}
+
+TEST(VisionPipeline, HeadingChangeHoldsLock) {
+  const auto cam = CameraModel::from_fov(640, 480, 0.35, 0.26);
+  PipelineConfig cfg;
+  cfg.cam = cam;
+  cfg.handover.r_seeker_m = 400.0;
+  cfg.handover.min_range_m = 25.0;
+  cfg.handover.min_quality = 0.2;
+  cfg.handover.los_gate_rad = 0.10;
+  cfg.handover.sigma_px = 20.0;
+  sil_lock_gates(&cfg);
+  VisionPipeline pipe(std::make_unique<BlobUasDetector>(4), cfg);
+  SyntheticScene scene(cam, 1.0);
+  Ownship own;
+  own.valid = true;
+  own.state.p = {0, 0, -20};
+  KinematicState tgt;
+  tgt.p = {80, 0, -20};
+  bool locked = false;
+  double t = 0;
+  for (int i = 0; i < 12; ++i) {
+    const auto cue = predict_los(own, tgt, 5);
+    if (pipe.process(scene.render(own, tgt, true), t, cue, true).locked) {
+      locked = true;
+    }
+    t += 0.025;
+  }
+  ASSERT_TRUE(locked);
+  int held = 0;
+  for (int i = 0; i < 8; ++i) {
+    own.yaw_rad = 0.12;
+    const auto cue = predict_los(own, tgt, 5);
+    const auto m = pipe.process(scene.render(own, tgt, true), t, cue, true);
+    if (m.locked || m.associated) {
+      ++held;
+    }
+    t += 0.025;
+  }
+  EXPECT_GE(held, 6);
+}
+
+TEST(VisionPipeline, FovExitThenYawBackReacquire) {
+  const auto cam = CameraModel::from_fov(640, 480, 0.35, 0.26);
+  PipelineConfig cfg;
+  cfg.cam = cam;
+  cfg.handover.r_seeker_m = 400.0;
+  cfg.handover.min_range_m = 25.0;
+  cfg.handover.min_quality = 0.2;
+  cfg.handover.los_gate_rad = 0.10;
+  cfg.handover.sigma_px = 20.0;
+  sil_lock_gates(&cfg);
+  VisionPipeline pipe(std::make_unique<BlobUasDetector>(4), cfg);
+  SyntheticScene scene(cam, 1.0);
+  Ownship own;
+  own.valid = true;
+  own.state.p = {0, 0, -20};
+  KinematicState tgt;
+  tgt.p = {80, 0, -20};
+  double t = 0;
+  bool locked = false;
+  for (int i = 0; i < 12; ++i) {
+    const auto cue = predict_los(own, tgt, 8);
+    locked = locked || pipe.process(scene.render(own, tgt, true), t, cue, true).locked;
+    t += 0.025;
+  }
+  ASSERT_TRUE(locked);
+
+  own.yaw_rad = 0.80;
+  const auto cue_off = predict_los(own, tgt, 8);
+  auto off = pipe.process(scene.render(own, tgt, true), t, cue_off, true);
+  EXPECT_FALSE(off.in_fov);
+  EXPECT_LT(off.yaw_err_rad, -0.3);
+  t += 0.6;
+  off = pipe.process(scene.render(own, tgt, true), t, cue_off, true);
+  EXPECT_FALSE(off.locked);
+
+  own.yaw_rad = 0.0;
+  bool back = false;
+  for (int i = 0; i < 14; ++i) {
+    t += 0.025;
+    const auto cue = predict_los(own, tgt, 8);
+    back = back || pipe.process(scene.render(own, tgt, true), t, cue, true).locked;
+  }
+  EXPECT_TRUE(back);
 }

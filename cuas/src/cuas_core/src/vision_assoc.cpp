@@ -16,9 +16,8 @@ AssocResult associate_to_uplink(const std::vector<ImageDetection>& dets, const P
   double u_cue = cam.cx;
   double v_cue = cam.cy;
   if (!cam.project(az_cam_cue, cue.el_rad, u_cue, v_cue)) {
-    // Cue off FOV: still allow a wide residual check in angle space.
-    u_cue = cam.cx;
-    v_cue = cam.cy;
+    // Off FOV: do not associate. Reacquire yaws toward predicted LOS instead.
+    return best;
   }
   const double su2 = std::max(cfg.sigma_px * cfg.sigma_px, 1.0);
   const double sv2 = su2;
@@ -28,8 +27,9 @@ AssocResult associate_to_uplink(const std::vector<ImageDetection>& dets, const P
     if (d.score < 0.15) {
       continue;
     }
-    if (d.class_id == static_cast<uint8_t>(Classification::Person)) {
-      continue;  // person is inhibit, never a target
+    if (d.class_id == static_cast<uint8_t>(Classification::Person) ||
+        d.class_id == static_cast<uint8_t>(Classification::Bird)) {
+      continue;  // person inhibit; bird = no-fire / reject lock
     }
     double az_cam = 0.0;
     double el_cam = 0.0;
