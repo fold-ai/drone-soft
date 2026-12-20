@@ -6,6 +6,7 @@ X500 / Gazebo is not required. Packed UDP is the RF hop; ROS 2 stays on LAN.
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, LogInfo
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -13,6 +14,7 @@ from launch_ros.actions import Node
 def generate_launch_description() -> LaunchDescription:
     auto_designate = LaunchConfiguration("auto_designate")
     auto_arm = LaunchConfiguration("auto_arm")
+    http_port = LaunchConfiguration("http_port")
 
     onboard_params = {
         "t_coast_s": 2.0,
@@ -34,6 +36,10 @@ def generate_launch_description() -> LaunchDescription:
         [
             DeclareLaunchArgument("auto_designate", default_value="true"),
             DeclareLaunchArgument("auto_arm", default_value="true"),
+            DeclareLaunchArgument("http_port", default_value="0"),
+            DeclareLaunchArgument("record_mcap", default_value="true"),
+            DeclareLaunchArgument("mcap_dir", default_value="/tmp/cuas_mcap"),
+            DeclareLaunchArgument("mcap_case", default_value="e2e"),
             LogInfo(
                 msg=(
                     "e2e SIL: designate → uplink → midcourse → 1–3 m drone lock "
@@ -132,7 +138,7 @@ def generate_launch_description() -> LaunchDescription:
                         "ingest_mode": "synthetic",
                         "inject_bird": True,
                         "uas_sigma_m": 2.0,
-                        "http_port": 0,
+                        "http_port": http_port,
                         "target_n": 28.0,
                         "target_e": 0.3,
                         "target_d": -7.0,
@@ -144,6 +150,20 @@ def generate_launch_description() -> LaunchDescription:
                         "bird_d": -6.0,
                     }
                 ],
+            ),
+            Node(
+                package="cuas_bringup",
+                executable="record_cop_mcap.py",
+                name="cop_mcap_recorder",
+                output="screen",
+                parameters=[
+                    {
+                        "output_dir": LaunchConfiguration("mcap_dir"),
+                        "case_id": LaunchConfiguration("mcap_case"),
+                        "http_port": http_port,
+                    }
+                ],
+                condition=IfCondition(LaunchConfiguration("record_mcap")),
             ),
         ]
     )
