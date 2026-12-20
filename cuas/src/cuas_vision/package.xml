@@ -3,7 +3,7 @@
 <package format="3">
   <name>cuas_vision</name>
   <version>0.1.0</version>
-  <description>YOLOX/blob detector, OC-SORT+BYTE, χ² association. TensorRT on Orin, OpenCV SIL fallback. Not Isaac ROS, not Ultralytics.</description>
+  <description>YOLOX/blob detector, OC-SORT+BYTE, χ² association. TensorRT on Orin, onnxruntime SIL on x86. Not Isaac ROS, not Ultralytics.</description>
   <maintainer email="autonomy@nypd.example">NYPD C-UAS Autonomy</maintainer>
   <license>Apache-2.0</license>
 

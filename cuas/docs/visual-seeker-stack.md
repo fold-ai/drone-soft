@@ -207,7 +207,7 @@ SIL retune order: (1) FOV 3σ vs mid-course miss, (2) `R_SEEKER_*` from real pix
 | Packed UDP `TrackUpdate` on Silvus-class star; Cyclone on LAN | DDS discovery over RF; 4.9 GHz public-safety airborne C2; ISM 2.4 as intercept link |
 | Gazebo Harmonic SIL + MCAP replay + v4l2loopback HIL | Isaac Sim / Isaac ROS on the seeker; optical collimator lab |
 | Dual EO+LWIR **decision** path when IR hardware exists; Person → inhibit | Night lock beyond ~1.5 km (cooled MWIR) |
-| HITL arm/fire; software AND inhibits for inert | Independent MCU inhibit board (required before **live** net) |
+| HITL arm/fire; software AND **plus SIL MCU socket ENABLE** for inert | Hardware MCU inhibit board (required before **live** net) |
 | Net / inert miss scoring | Vendor EM LRU — **Gate 4b only**, listed tech + NCUTC + Ops Plan + FCC |
 | Vanilla ROS 2 camera node | Isaac ROS Argus/SIPL camera node |
 
@@ -310,7 +310,7 @@ Work against the existing `cuas_*` ICD. No effector internals. No live chase.
 7. **L0 SIL:** `ros2 bag play` / Anti-UAV or DUT clips → `cuas_seeker` → lock / false-lock / time-to-handover vs labeled boxes. Log NIS.
 8. **L1 SIL:** PX4 SITL + Gazebo Harmonic, `gz_x500_mono_cam` **mule** + second X500 as target. Score FOV containment vs mid-course miss. This is **not** the 10 km airframe.
 9. **L2:** `v4l2loopback` + `usb_cam` so the flight driver path is exercised.
-10. Detector path: `cuas/tools/export_yolox_onnx.py` (Megvii YOLOX-S Apache, no Ultralytics, no `yolov8n.pt`) → `cuas/tools/build_tensorrt_engine.py --from-export` **on the Orin NX that flies**, else x86 engine for SIL only (`--allow-x86-sil`; never ship x86 `.engine` to Jetson). NMS in our node. Train seed: DUT + MAV-VID + Halmstad `drone|bird`. **No Ultralytics import in `cuas_seeker`.** See `docs/tensorrt-yolox.md`.
+10. Detector path: `cuas/tools/export_yolox_onnx.py` (Megvii YOLOX-S Apache, no Ultralytics, no `yolov8n.pt`) → x86 SIL `cuas/tools/sil_yolox_ort.py` (onnxruntime; TensorRT is a stub off-Orin) → `cuas/tools/build_tensorrt_engine.py --from-export` **on the Orin NX that flies**. Never ship an x86 `.engine` to Jetson. NMS in our node. Train seed: DUT + MAV-VID + Halmstad `drone|bird`. **No Ultralytics import in `cuas_seeker`.** See `docs/tensorrt-yolox.md`.
 11. OC-SORT + BYTE on detections; `Q_lock` into `SeekerMeasurement.quality`.
 12. Kalibr procedure write-up + one lab bag on the mule camera/IMU; replace hardcoded crop with **3σ RSS gate**.
 13. Guidance tests already in `cuas_core`: collision triangle → TPN≈0; offset-ZEM CPA vs envelope; opening geometry → no fire. Add fire-window **no-coast** assert.

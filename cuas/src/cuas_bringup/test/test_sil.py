@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import sys
 import time
 import unittest
 
@@ -11,6 +13,9 @@ import launch_testing
 import launch_testing.actions
 import pytest
 import rclpy
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "launch"))
+from mcu_payload import mcu_and_payload_nodes  # noqa: E402
 from cuas_msgs.msg import KinematicState, MissionMode, OperatorCommand
 from cuas_msgs.srv import DesignateTarget, RequestArmTakeoff
 
@@ -37,11 +42,7 @@ def _nodes(seeker_enabled: str = "true", dropout: str = "0.0", abort: str = "0.0
                 "min_seeker_quality": 0.5,
             }],
         ),
-        launch_ros.actions.Node(
-            package="cuas_onboard",
-            executable="payload_proxy_node",
-            name="payload_proxy",
-        ),
+        *mcu_and_payload_nodes(),
         launch_ros.actions.Node(
             package="cuas_seeker",
             executable="mock_seeker_node",

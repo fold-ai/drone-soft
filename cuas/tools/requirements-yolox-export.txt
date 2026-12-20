@@ -6,6 +6,12 @@
 #   pip install -r cuas/tools/requirements-yolox-export.txt
 #
 torch
+torchvision
 onnx
+onnxruntime
+numpy
+psutil
+tqdm
+thop
 # optional graph slim (exporter skips it unless --simplify)
 onnxsim

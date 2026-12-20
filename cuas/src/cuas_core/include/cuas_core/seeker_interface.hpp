@@ -24,6 +24,8 @@ struct MockEoIrConfig {
   double angle_noise_rad = 0.002;
   unsigned seed = 1;
   bool gimbal_slaved = true;
+  /// Fail-closed: SIL camera FOV is invalid in the tube until AIRBORNE.
+  bool tube_fov_clear = true;
 };
 
 class MockEoIrSeeker : public SeekerInterface {
@@ -31,6 +33,7 @@ class MockEoIrSeeker : public SeekerInterface {
   explicit MockEoIrSeeker(MockEoIrConfig cfg = {});
   SeekerMeasurement sample(double t_s, const Ownship& own,
                            const std::optional<KinematicState>& truth_target) override;
+  void set_tube_fov_clear(bool clear) { cfg_.tube_fov_clear = clear; }
 
  private:
   MockEoIrConfig cfg_;

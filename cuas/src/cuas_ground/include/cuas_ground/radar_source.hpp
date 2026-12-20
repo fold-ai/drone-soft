@@ -32,6 +32,7 @@ class RadarSource {
   virtual ~RadarSource() = default;
   virtual std::vector<StationPlot> poll(double t_now) = 0;
   virtual const char* name() const = 0;
+  virtual void set_dropout(uint64_t /*track_id*/, bool /*drop*/) {}
 };
 
 /// Three rural-site tracks: drone (engage candidate), bird (no-fire), person (inhibit).
@@ -57,7 +58,7 @@ class SyntheticRadar final : public RadarSource {
   std::vector<StationPlot> poll(double t_now) override;
   const char* name() const override { return "synthetic"; }
 
-  void set_dropout(uint64_t track_id, bool drop);
+  void set_dropout(uint64_t track_id, bool drop) override;
   StationPlot truth(uint64_t track_id) const;
 
   /// SIL radio hole: mute TrackUpdate after `dropout_after_s` until `restore_after_s`.
@@ -135,6 +136,8 @@ class AsterixUdpStub final : public RadarSource {
   std::vector<StationPlot> poll(double t_now) override;
   const char* name() const override { return "udp"; }
   const std::string& last_error() const { return decoder_.last_error(); }
+  bool ok() const { return fd_ >= 0; }
+  uint16_t bound_port() const;
 
   /// Inject a datagram without a socket (unit tests).
   std::vector<StationPlot> inject(const uint8_t* data, size_t n, double t_now = 0.0);

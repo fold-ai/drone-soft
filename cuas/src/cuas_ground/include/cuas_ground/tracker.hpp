@@ -1,6 +1,6 @@
 #pragma once
 
-// Ground plot-to-track: GNN association, IMM-EKF, stale-drop, UAS/bird/person class.
+// Ground plot-to-track: GNN association, IMM-EKF, 500 ms stale-drop, 400 ms OOSM, UAS/bird/person.
 // Feeds the COP Tracks list and the designate-before-launch table.
 
 #include "cuas_core/types.hpp"
@@ -17,6 +17,8 @@ namespace cuas_ground {
 
 struct TrackerConfig {
   double stale_horizon_s = kStaleHorizonS;
+  double oosm_horizon_s = kOosmHorizonS;
+  bool enable_oosm = true;
   double coast_s = 1.5;
   double drop_s = 3.0;
   double gate_chi2 = 16.0;  // 3-DoF ~0.999

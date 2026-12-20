@@ -174,6 +174,18 @@ AsterixUdpStub::~AsterixUdpStub() {
   }
 }
 
+uint16_t AsterixUdpStub::bound_port() const {
+  if (fd_ < 0) {
+    return 0;
+  }
+  sockaddr_in addr{};
+  socklen_t len = sizeof(addr);
+  if (::getsockname(fd_, reinterpret_cast<sockaddr*>(&addr), &len) < 0) {
+    return 0;
+  }
+  return ntohs(addr.sin_port);
+}
+
 std::vector<StationPlot> AsterixUdpStub::inject(const uint8_t* data, size_t n, double t_now) {
   auto plots = decoder_.decode(data, n);
   if (t_now > 0.0) {
@@ -196,14 +208,20 @@ std::vector<StationPlot> AsterixUdpStub::poll(double /*t_now*/) {
   if (fd_ < 0) {
     return {};
   }
-  uint8_t buf[2048];
-  sockaddr_in from{};
-  socklen_t fromlen = sizeof(from);
-  const ssize_t n = ::recvfrom(fd_, buf, sizeof(buf), 0, reinterpret_cast<sockaddr*>(&from), &fromlen);
-  if (n <= 0) {
-    return {};
+  std::vector<StationPlot> all;
+  for (int k = 0; k < 32; ++k) {
+    uint8_t buf[2048];
+    sockaddr_in from{};
+    socklen_t fromlen = sizeof(from);
+    const ssize_t n =
+        ::recvfrom(fd_, buf, sizeof(buf), 0, reinterpret_cast<sockaddr*>(&from), &fromlen);
+    if (n <= 0) {
+      break;
+    }
+    auto plots = decoder_.decode(buf, static_cast<size_t>(n));
+    all.insert(all.end(), plots.begin(), plots.end());
   }
-  return decoder_.decode(buf, static_cast<size_t>(n));
+  return all;
 }
 
 }  // namespace cuas_ground

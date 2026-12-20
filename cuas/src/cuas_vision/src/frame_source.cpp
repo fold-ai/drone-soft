@@ -101,6 +101,10 @@ cv::Mat SyntheticScene::render(const cuas::Ownship& own, const cuas::KinematicSt
 cv::Mat SyntheticScene::render(const cuas::Ownship& own, const cuas::KinematicState& tgt,
                                const SyntheticActors& actors) const {
   cv::Mat img(cam_.height, cam_.width, CV_8UC3);
+  if (actors.tube_occluded) {
+    img.setTo(cv::Scalar(18, 16, 14));
+    return img;
+  }
   for (int y = 0; y < img.rows; ++y) {
     const int v = 210 - (40 * y) / std::max(img.rows, 1);
     img.row(y).setTo(cv::Scalar(v + 15, v + 8, v));

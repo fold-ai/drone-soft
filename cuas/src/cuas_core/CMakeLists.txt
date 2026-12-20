@@ -30,6 +30,8 @@ add_library(cuas_core
   src/bird_uas_discrim.cpp
   src/canister.cpp
   src/kalibr_camchain.cpp
+  src/mcu_inhibit.cpp
+  src/mcu_inhibit_socket.cpp
 )
 target_include_directories(cuas_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -79,6 +81,8 @@ if(BUILD_TESTING)
   target_link_libraries(test_kalibr_camchain cuas_core)
   target_compile_definitions(test_kalibr_camchain PRIVATE
     CUAS_CAMCHAIN_SIL_YAML="${CMAKE_CURRENT_SOURCE_DIR}/config/camchain-imucam-sil.yaml")
+  ament_add_gtest(test_mcu_inhibit test/test_mcu_inhibit.cpp)
+  target_link_libraries(test_mcu_inhibit cuas_core)
 endif()
 
 ament_package()

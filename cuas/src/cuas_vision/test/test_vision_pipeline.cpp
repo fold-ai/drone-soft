@@ -117,6 +117,47 @@ TEST(VisionPipeline, SyntheticHandoverAndLoss) {
   EXPECT_GE(misses, 5);
 }
 
+TEST(VisionPipeline, TubeFovBlocksLockUntilAirborne) {
+  const auto cam = CameraModel::from_fov(640, 480, 0.35, 0.26);
+  PipelineConfig cfg;
+  cfg.cam = cam;
+  cfg.handover.r_seeker_m = 400.0;
+  cfg.handover.min_range_m = 25.0;
+  cfg.handover.min_quality = 0.2;
+  sil_lock_gates(&cfg);
+  VisionPipeline pipe(std::make_unique<BlobUasDetector>(8), cfg);
+  SyntheticScene scene(cam, 1.5);
+  Ownship own;
+  own.valid = true;
+  own.state.p = {0, 0, -20};
+  KinematicState tgt;
+  tgt.p = {80, 0, -20};
+  const auto cue = predict_los(own, tgt, 42);
+  ASSERT_TRUE(cue.valid);
+
+  SyntheticActors tube;
+  tube.drone_wingspan_m = 1.5;
+  tube.tube_occluded = true;
+  bool locked_in_tube = false;
+  for (int i = 0; i < 12; ++i) {
+    locked_in_tube =
+        locked_in_tube || pipe.process(scene.render(own, tgt, tube), 0.025 * i, cue, true).locked;
+    locked_in_tube = locked_in_tube || pipe.process(scene.render(own, tgt, true), 0.025 * i, cue,
+                                                    true, false)
+                                          .locked;
+  }
+  EXPECT_FALSE(locked_in_tube);
+
+  bool locked_airborne = false;
+  for (int i = 0; i < 12; ++i) {
+    if (pipe.process(scene.render(own, tgt, true), 1.0 + 0.025 * i, cue, true, true).locked) {
+      locked_airborne = true;
+      break;
+    }
+  }
+  EXPECT_TRUE(locked_airborne);
+}
+
 TEST(VisionPipeline, TenKmCueDoesNotLock) {
   const auto cam = CameraModel::from_fov(640, 480, 0.35, 0.26);
   PipelineConfig cfg;
