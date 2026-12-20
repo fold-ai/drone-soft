@@ -92,6 +92,28 @@ TEST(ModeMachine, AbortOnKinematicInfeasible) {
   EXPECT_NE(o.reason.find("infeasible"), std::string::npos);
 }
 
+TEST(ModeMachine, TerminalDoesNotAbortOnKinematicInfeasible) {
+  ModeConfig cfg;
+  cfg.r_seeker_min_m = 25.0;
+  ModeMachine mm(cfg);
+  auto in = base(0);
+  mm.step(in);
+  in.arm_takeoff_granted = true;
+  in.uplink_fresh = true;
+  EXPECT_EQ(mm.step(in).mode, Mode::Midcourse);
+  in.seeker_lock = true;
+  in.seeker_range_m = 80.0;
+  in.seeker_quality = 0.9;
+  in.capture_ok = true;
+  EXPECT_EQ(mm.step(in).mode, Mode::Terminal);
+  in.intercept_feasible = false;
+  in.seeker_range_m = 8.0;
+  in.range_m = 8.0;
+  auto o = mm.step(in);
+  EXPECT_EQ(o.mode, Mode::Terminal);
+  EXPECT_FALSE(o.rtb);
+}
+
 TEST(ModeMachine, AbortOnGeofence) {
   ModeMachine mm;
   auto in = base(0);
@@ -265,6 +287,47 @@ TEST(ModeMachine, SeekerLostInEngageGoesCoastSeeker) {
   EXPECT_EQ(o.mode, Mode::CoastSeeker);
   EXPECT_FALSE(o.fire_ok);
   EXPECT_FALSE(o.arm_effector);
+}
+
+TEST(ModeMachine, TerminalHoldsLockInsideMinRangeThenFire) {
+  ModeConfig cfg;
+  cfg.r_seeker_min_m = 25.0;
+  cfg.r_seeker_m = 400.0;
+  cfg.r_engage_m = 25.0;
+  ModeMachine mm(cfg);
+  auto in = base(0);
+  mm.step(in);
+  in.arm_takeoff_granted = true;
+  in.uplink_fresh = true;
+  EXPECT_EQ(mm.step(in).mode, Mode::Midcourse);
+  in.seeker_lock = true;
+  in.seeker_range_m = 80.0;
+  in.seeker_quality = 0.9;
+  in.capture_ok = true;
+  EXPECT_EQ(mm.step(in).mode, Mode::Terminal);
+  in.seeker_range_m = 8.0;
+  in.range_m = 8.0;
+  in.predicted_miss_inside_envelope = true;
+  in.capture_ok = false;  // pn_capture_ok is false below r_seeker_min
+  auto o = mm.step(in);
+  EXPECT_EQ(o.mode, Mode::EngageWindow);
+  EXPECT_TRUE(o.fire_ok);
+  EXPECT_TRUE(o.arm_effector);
+}
+
+TEST(ModeMachine, MidcourseDoesNotFireOnUplinkEnvelopeAlone) {
+  ModeMachine mm;
+  auto in = base(0);
+  mm.step(in);
+  in.arm_takeoff_granted = true;
+  in.uplink_fresh = true;
+  EXPECT_EQ(mm.step(in).mode, Mode::Midcourse);
+  in.predicted_miss_inside_envelope = true;
+  in.range_m = 10.0;
+  in.seeker_lock = false;
+  auto o = mm.step(in);
+  EXPECT_EQ(o.mode, Mode::Midcourse);
+  EXPECT_FALSE(o.fire_ok);
 }
 
 TEST(ModeMachine, BirdClassBlocksTerminal) {

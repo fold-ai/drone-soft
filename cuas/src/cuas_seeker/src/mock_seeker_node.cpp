@@ -9,7 +9,7 @@ MockSeekerNode::MockSeekerNode(const rclcpp::NodeOptions& options)
     : rclcpp::Node("mock_seeker", options) {
   declare_parameter("enabled", true);
   declare_parameter("rate_hz", 40.0);
-  declare_parameter("lock_range_m", 60.0);
+  declare_parameter("lock_range_m", 400.0);
   declare_parameter("track_id", static_cast<int64_t>(42));
   declare_parameter("gimbal_slaved", true);
   declare_parameter("classification", 1);  // 1=UAS, 2=bird, 4=person

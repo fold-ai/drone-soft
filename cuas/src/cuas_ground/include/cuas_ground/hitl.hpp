@@ -30,6 +30,7 @@ struct HitlState {
   bool site_clear = true;
   bool deadman_held = false;
   bool deadman_ok = false;
+  bool kill_latched = false;
   double last_deadman_s = 0.0;
   std::string abort_note;
   uint8_t pending_command = 0;
@@ -75,6 +76,7 @@ class HitlController {
   void note_fire() {
     s_.pending_command = static_cast<uint8_t>(HitlCommand::Fire);
     s_.pending_note = "HITL fire net/inert";
+    s_.kill_latched = true;
   }
 
   void set_inhibit_people(bool v) {

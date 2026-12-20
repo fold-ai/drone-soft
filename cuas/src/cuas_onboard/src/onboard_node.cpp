@@ -14,7 +14,7 @@ OnboardNode::OnboardNode(const rclcpp::NodeOptions& options)
   declare_parameter("rate_hz", 50.0);
   declare_parameter("uplink_stale_s", 0.25);
   declare_parameter("t_coast_s", 1.5);
-  declare_parameter("r_seeker_m", 60.0);
+  declare_parameter("r_seeker_m", 400.0);
   declare_parameter("r_engage_m", 25.0);
   declare_parameter("r_eff_m", 8.0);
   declare_parameter("nav_constant", 4.0);

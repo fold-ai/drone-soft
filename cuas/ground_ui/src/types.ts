@@ -90,9 +90,10 @@ export interface StationStatus {
     reason?: string;
   };
   intercept?: {
-    phase: "idle" | "closing" | "kill";
+    phase: "idle" | "midcourse" | "handover" | "closing" | "kill";
     track_id: number;
     sil?: boolean;
+    guidance?: "none" | "radar-pn" | "seeker-los";
     reason?: string;
   };
   intercept_point?: {

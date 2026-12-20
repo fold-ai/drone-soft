@@ -17,11 +17,12 @@ ModeOutput ModeMachine::step(const ModeInput& in) {
   ModeOutput o;
   const bool flying = armed_ && mode_ != Mode::Idle && mode_ != Mode::Designated;
   const bool canister_seeker_ok = !in.canister_required || in.canister_airborne;
-  const bool seeker_acq = in.seeker_lock && canister_seeker_ok && !in.seeker_ambiguous &&
-                          !in.class_person && !in.class_bird && in.class_uas &&
-                          in.seeker_range_m <= cfg_.r_seeker_m &&
-                          in.seeker_range_m >= cfg_.r_seeker_min_m &&
-                          in.seeker_quality >= cfg_.min_seeker_quality;
+  // Hold lock through endgame. r_seeker_min_m is an acquire gate, not a breaklock.
+  const bool seeker_lock_held = in.seeker_lock && canister_seeker_ok && !in.seeker_ambiguous &&
+                                !in.class_person && !in.class_bird && in.class_uas &&
+                                in.seeker_quality >= cfg_.min_seeker_quality;
+  const bool seeker_acq = seeker_lock_held && in.seeker_range_m <= cfg_.r_seeker_m &&
+                          in.seeker_range_m >= cfg_.r_seeker_min_m;
   auto fill = [&](const char* reason) {
     o.mode = mode_;
     o.reason = reason;
@@ -32,8 +33,8 @@ ModeOutput ModeMachine::step(const ModeInput& in) {
     const bool coasting = mode_ == Mode::CoastUplink || mode_ == Mode::CoastSeeker ||
                           mode_ == Mode::Reacquire;
     o.arm_effector = (mode_ == Mode::Terminal || mode_ == Mode::EngageWindow) && !o.rtb;
-    o.fire_ok = (mode_ == Mode::EngageWindow) && seeker_acq && !in.class_bird && !in.class_person &&
-                !in.seeker_ambiguous;
+    o.fire_ok = (mode_ == Mode::EngageWindow) && seeker_lock_held && !in.class_bird &&
+                !in.class_person && !in.seeker_ambiguous;
     if (cfg_.no_fire_if_coasting && coasting) {
       o.fire_ok = false;
       o.arm_effector = false;
@@ -69,7 +70,9 @@ ModeOutput ModeMachine::step(const ModeInput& in) {
   if (flying && !in.intercept_in_fence) {
     return abort("predicted intercept outside geofence");
   }
-  if (flying && !in.intercept_feasible) {
+  // Mid-course only: once on seeker LOS, keep flying the endgame even if the
+  // collision-triangle solver goes infeasible at short range.
+  if (flying && !in.intercept_feasible && !terminal_guidance(mode_)) {
     return abort("kinematic intercept infeasible");
   }
 
@@ -107,10 +110,7 @@ ModeOutput ModeMachine::step(const ModeInput& in) {
         seeker_coast_start_s_ = -1.0;
         return fill("seeker acquire AND PN capture; terminal");
       }
-      if (in_envelope) {
-        mode_ = Mode::EngageWindow;
-        return fill("uplink intercept inside disable envelope");
-      }
+      // Lock-gated: do not enter the fire window on uplink envelope alone.
       if (!in.uplink_fresh) {
         mode_ = Mode::CoastUplink;
         coast_start_s_ = in.t_s;
@@ -119,7 +119,7 @@ ModeOutput ModeMachine::step(const ModeInput& in) {
       return fill("mid-course PN on fused uplink");
 
     case Mode::CoastUplink:
-      if (handover_ok) {
+      if (handover_ok || (seeker_lock_held && inhibit_clear && in.class_uas && !in.class_bird)) {
         mode_ = Mode::Terminal;
         return fill("seeker acquire during uplink coast; terminal");
       }
@@ -134,7 +134,7 @@ ModeOutput ModeMachine::step(const ModeInput& in) {
       return fill("coasting on predicted track");
 
     case Mode::Terminal:
-      if (!seeker_acq) {
+      if (!seeker_lock_held) {
         mode_ = Mode::CoastSeeker;
         seeker_coast_start_s_ = in.t_s;
         return fill("seeker lost; COAST_SEEKER (no fire)");
@@ -148,7 +148,7 @@ ModeOutput ModeMachine::step(const ModeInput& in) {
       return fill("seeker-referenced TPN; uplink prior retained");
 
     case Mode::CoastSeeker:
-      if (terminal_ready || seeker_acq) {
+      if (terminal_ready || seeker_lock_held) {
         mode_ = Mode::Terminal;
         seeker_coast_start_s_ = -1.0;
         return fill("seeker re-lock from coast");
@@ -164,7 +164,7 @@ ModeOutput ModeMachine::step(const ModeInput& in) {
       return fill("COAST_SEEKER; hold last lock, no fire");
 
     case Mode::Reacquire:
-      if (terminal_ready || seeker_acq) {
+      if (terminal_ready || seeker_lock_held) {
         mode_ = Mode::Terminal;
         reacquire_start_s_ = -1.0;
         return fill("reacquired; terminal");
@@ -186,7 +186,7 @@ ModeOutput ModeMachine::step(const ModeInput& in) {
       if (in.inhibit_people || in.class_person || in.inhibit_ground) {
         return abort("inhibit during engage window");
       }
-      if (!seeker_acq) {
+      if (!seeker_lock_held) {
         mode_ = Mode::CoastSeeker;
         seeker_coast_start_s_ = in.t_s;
         return fill("seeker lost in envelope; COAST_SEEKER (no fire)");

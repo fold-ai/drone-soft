@@ -90,6 +90,50 @@ TEST(CopApi, StatusJsonHasTracksOwnshipLegalBanner) {
   EXPECT_NE(js.find("\"canister\":{\"phase\":\"STOWED\""), std::string::npos);
   EXPECT_NE(js.find("\"intercept_point\":"), std::string::npos);
   EXPECT_NE(js.find("\"feasible\":"), std::string::npos);
+  EXPECT_NE(js.find("\"intercept\":{\"phase\":\"midcourse\""), std::string::npos);
+  EXPECT_NE(js.find("\"guidance\":\"radar-pn\""), std::string::npos);
+}
+
+TEST(CopApi, InterceptPhaseHandoverThenKillUntilReset) {
+  GroundStation st;
+  seed(&st);
+  ASSERT_TRUE(st.designate(42, Classification::Uas, true, 1.0).accepted);
+  st.set_deadman(true, 1.0);
+  st.tick(1.05);
+  ASSERT_TRUE(st.request_arm(42).accepted);
+  CopLive live;
+  live.air_mode_name = "TERMINAL";
+  live.air_mode = static_cast<uint8_t>(Mode::Terminal);
+  live.seeker_locked = true;
+  live.seeker_track_id = 42;
+  live.fire_ok = false;
+  auto js = encode_cop_json(st, live);
+  EXPECT_NE(js.find("\"phase\":\"handover\""), std::string::npos);
+  EXPECT_NE(js.find("\"guidance\":\"seeker-los\""), std::string::npos);
+
+  live.air_mode_name = "ENGAGE_WINDOW";
+  live.air_mode = static_cast<uint8_t>(Mode::EngageWindow);
+  live.fire_ok = true;
+  js = encode_cop_json(st, live);
+  EXPECT_NE(js.find("\"phase\":\"kill\""), std::string::npos);
+
+  st.note_fire();
+  EXPECT_TRUE(st.snapshot().kill_latched);
+  live.air_mode_name = "IDLE";
+  live.air_mode = 0;
+  js = encode_cop_json(st, live);
+  EXPECT_NE(js.find("\"phase\":\"kill\""), std::string::npos);
+
+  CopRequest req;
+  req.method = "POST";
+  req.path = "/api/reset";
+  req.body = "{}";
+  const auto r = dispatch_cop(st, &live, req);
+  EXPECT_EQ(r.code, 200);
+  EXPECT_FALSE(st.snapshot().kill_latched);
+  js = encode_cop_json(st, live);
+  EXPECT_NE(js.find("\"phase\":\"idle\""), std::string::npos);
+  EXPECT_NE(js.find("\"guidance\":\"none\""), std::string::npos);
 }
 
 TEST(CopApi, HttpDispatchFireAndAbort) {
@@ -154,6 +198,7 @@ TEST(CopApi, ResetClearsDesignationArmAbort) {
   EXPECT_FALSE(st.hitl().abort_latched);
   EXPECT_FALSE(st.hitl().arm_requested);
   EXPECT_FALSE(st.hitl().rtb_latched);
+  EXPECT_FALSE(st.hitl().kill_latched);
   std::string note;
   EXPECT_EQ(st.take_pending_command(&note), static_cast<uint8_t>(HitlCommand::Reset));
 }

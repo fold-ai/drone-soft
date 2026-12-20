@@ -54,6 +54,39 @@ inline const char* mode_name(Mode m) {
   return "UNKNOWN";
 }
 
+inline bool radar_midcourse(Mode m) {
+  return m == Mode::Midcourse || m == Mode::CoastUplink;
+}
+
+inline bool terminal_guidance(Mode m) {
+  return m == Mode::Terminal || m == Mode::EngageWindow || m == Mode::CoastSeeker ||
+         m == Mode::Reacquire;
+}
+
+/// COP intercept viz: radar midcourse → seeker handover → kill (latched until RESET).
+inline const char* intercept_phase_name(Mode m, bool kill_latched) {
+  if (kill_latched || m == Mode::EngageWindow) {
+    return "kill";
+  }
+  if (terminal_guidance(m)) {
+    return "handover";
+  }
+  if (radar_midcourse(m)) {
+    return "midcourse";
+  }
+  return "idle";
+}
+
+inline const char* guidance_source_name(Mode m) {
+  if (terminal_guidance(m)) {
+    return "seeker-los";
+  }
+  if (radar_midcourse(m)) {
+    return "radar-pn";
+  }
+  return "none";
+}
+
 struct KinematicState {
   Vec3 p = Vec3::Zero();
   Vec3 v = Vec3::Zero();

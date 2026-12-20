@@ -240,6 +240,7 @@ StationSnapshot GroundStation::snapshot() const {
   s.deadman_ok = hitl_.state().deadman_ok;
   s.arm_requested = hitl_.state().arm_requested;
   s.rtb_latched = hitl_.state().rtb_latched;
+  s.kill_latched = hitl_.state().kill_latched;
   s.radar_source = radar_source_name_;
   s.radar_track_count = static_cast<uint8_t>(tracks_.size());
   s.abort_note = hitl_.state().abort_note;
