@@ -93,6 +93,7 @@ MCAP: `src/cuas_bringup/config/mcap_evidence.yaml` (native chunk Zstd). Record `
 | **Lock proof: uplink coast then recover** | `LockProofUplink.DropoutCoastThenRecover` |
 | YOLOX decode / NMS / letterbox (no Ultralytics) | `cuas_vision` `YoloxDecode` |
 | YOLOX-S Apache ONNX export (no Ultralytics, no `yolov8n.pt`) | `tools/host_test/test_export_yolox_onnx.py` |
+| YOLOX onnxruntime SIL (x86, TensorRT stub) | `tools/host_test/test_sil_yolox_ort.py` |
 | TensorRT factory fail-closed | `cuas_vision` `TensorRtFactory` |
 
 ## Mode machine
@@ -123,7 +124,7 @@ Strapdown **90–120°** camera: if the designated UAS leaves FOV, recapture bod
 | **Jetson Orin NX 16GB** | Seeker: YOLOX TensorRT FP16 @1280, NMS in our C++, fusion/GNC may co-reside |
 | **Raspberry Pi / CM5** | Comms + GNC only. CPU YOLO is not a terminal loop. No Hailo as the program seeker |
 
-Detector: **YOLOX** (Apache-2.0) or original RT-DETR. **Not** Ultralytics (AGPL). **Not** Isaac ROS. SIL fallback: OpenCV blob on `/camera/image_raw`.
+Detector: **YOLOX** (Apache-2.0) or original RT-DETR. **Not** Ultralytics (AGPL). **Not** Isaac ROS. x86 SIL: CPU **onnxruntime** on the exported ONNX (`yolox_ort`) when TensorRT is a stub. Last-resort SIL: OpenCV blob on `/camera/image_raw`.
 
 ## Operator panel (HITL)
 
@@ -135,4 +136,4 @@ HTML + Foxglove layout in `src/cuas_bringup/operator/`. Designate (`/cuas/ground
 
 **Stub / later:** Trained YOLOX-S **P2** weights (stock YOLOX-S P3/P4/P5 export is in-tree), Kalibr-measured `T_cam_imu`, live PX4 `gz_x500_mono_cam` world (set `PX4_GZ_LAUNCH`), v4l2loopback L2, ground IMM-EKF on live ASTERIX plots (ingest stub is in `cuas_ground`; filter is not), live Silvus, independent inhibit MCU, any EM payload internals (never in-tree).
 
-YOLOX-S Apache ONNX export: `tools/export_yolox_onnx.py` (no Ultralytics, no `yolov8n.pt`). Orin NX engine: `docs/tensorrt-yolox.md` and `tools/build_tensorrt_engine.py --from-export`.
+YOLOX-S Apache ONNX export: `tools/export_yolox_onnx.py` (no Ultralytics, no `yolov8n.pt`). x86 SIL infer: `tools/sil_yolox_ort.py`. Orin NX engine: `docs/tensorrt-yolox.md` and `tools/build_tensorrt_engine.py --from-export`.
