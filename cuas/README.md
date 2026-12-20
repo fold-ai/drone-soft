@@ -62,7 +62,7 @@ ros2 launch cuas_bringup lock_proof.launch.py scenario:=uplink_coast
 
 Operator UI: Foxglove `src/cuas_ground/layouts/{watch,engage}.json` and `src/cuas_bringup/operator/foxglove_layout.json`. HITL chrome: `ground_ui/` (`python3 -m http.server 4173`) or `operator_panel.py`.
 
-MCAP: `src/cuas_bringup/config/mcap_evidence.yaml` (native chunk Zstd). Record `/cuas/*` + compressed images, not raw 4K.
+MCAP: `src/cuas_bringup/config/mcap_evidence.yaml` (native chunk Zstd) for the ICD bus. Container/e2e SIL also run `record_cop_mcap.py`, which writes the COP track table + snapshot as JSON channels (`/cuas/cop/tracks`, `/cuas/cop/snapshot`) with **chunk Zstd + CRC**, then SHA-256-seals the file in a sidecar (`*.mcap.sha256`) — hash is not stored inside the bag (NIST IR 8387). `pip install mcap zstandard`. Disable with `record_mcap:=false`. Output: `mcap_dir:=/tmp/cuas_mcap` `mcap_case:=e2e|container`.
 
 ## Tests
 
@@ -83,6 +83,7 @@ MCAP: `src/cuas_bringup/config/mcap_evidence.yaml` (native chunk Zstd). Record `
 | SIL 1–3 m UAS vs bird tracks | `cuas_ground` `SilRadar` |
 | Ground→air e2e (1–3 m drone, not bird, FOV recapture) | `cuas_vision` `E2eSil`, `cuas_bringup` `test_e2e.py` / `e2e.launch.py` |
 | Container/canister launch (stow → hatch → eject → uplink) | `cuas_core` `Canister`, `cuas_bringup` `test_container.py` / `container.launch.py` |
+| COP MCAP record + SHA-256 sidecar seal | `cuas_bringup` `test_cop_mcap.py`; e2e/container post-shutdown |
 | Designate-before-launch; bird/person filter | `cuas_ground` `DesignationGate` |
 | HITL abort / dead-man | `cuas_ground` `Abort` |
 | Synthetic handover / loss-of-lock | `cuas_vision` `VisionPipeline` |

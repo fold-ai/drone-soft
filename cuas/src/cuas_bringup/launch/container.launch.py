@@ -9,6 +9,7 @@ Sequence (NET/INERT, no EMP/HPM):
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, LogInfo
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -40,6 +41,9 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("auto_designate", default_value="true"),
             DeclareLaunchArgument("auto_arm", default_value="true"),
             DeclareLaunchArgument("http_port", default_value="8090"),
+            DeclareLaunchArgument("record_mcap", default_value="true"),
+            DeclareLaunchArgument("mcap_dir", default_value="/tmp/cuas_mcap"),
+            DeclareLaunchArgument("mcap_case", default_value="container"),
             LogInfo(
                 msg=(
                     "container SIL: stowed → GPS/att → designate+dead-man+ARM → hatch "
@@ -172,6 +176,20 @@ def generate_launch_description() -> LaunchDescription:
                         "bird_d": -6.0,
                     }
                 ],
+            ),
+            Node(
+                package="cuas_bringup",
+                executable="record_cop_mcap.py",
+                name="cop_mcap_recorder",
+                output="screen",
+                parameters=[
+                    {
+                        "output_dir": LaunchConfiguration("mcap_dir"),
+                        "case_id": LaunchConfiguration("mcap_case"),
+                        "http_port": http_port,
+                    }
+                ],
+                condition=IfCondition(LaunchConfiguration("record_mcap")),
             ),
         ]
     )
