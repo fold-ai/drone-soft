@@ -130,8 +130,18 @@ GuidanceCommand compute_guidance(const Ownship& own, const FusionOutput& tgt,
   }
 
   const Vec3 e_hat = r / range;
-  const double t_go = time_to_go(r, v_rel, std::max(own.state.v.norm(), 8.0));
-  Vec3 p_int = tgt.state.p + tgt.state.v * t_go;
+  const auto lead = solve_lead_intercept(own.state.p, tgt.state.p, tgt.state.v,
+                                         intercept_bounds_from(cfg));
+  if (!lead.feasible) {
+    GuidanceCommand bad;
+    bad.kinematic_feasible = false;
+    bad.infeasible_reason = lead.reason;
+    bad.t_go_s = lead.t_go_s;
+    bad.intercept_ned = lead.intercept_ned;
+    return bad;
+  }
+  const double t_go = lead.t_go_s;
+  Vec3 p_int = lead.intercept_ned;
   if (tgt.state.accel_valid) {
     p_int += 0.5 * tgt.state.a * t_go * t_go;
   }
@@ -145,8 +155,12 @@ GuidanceCommand compute_guidance(const Ownship& own, const FusionOutput& tgt,
     a_pn += 0.5 * cfg.nav_constant * a_t_perp;
   }
 
-  const Vec3 v_cc = (p_int - own.state.p) / std::max(t_go, 0.25);
-  auto cmd = finish(own, a_pn, saturate(v_cc, cfg.v_max_mps), p_int, cfg, t_go, miss, term);
+  const Vec3 to_int = p_int - own.state.p;
+  const double v_cc_mag = lead.interceptor_speed_mps;
+  const Vec3 v_cc = to_int.norm() > 1e-6 ? to_int.normalized() * v_cc_mag
+                                         : saturate(own.state.v, cfg.v_max_mps);
+  auto cmd = finish(own, a_pn, v_cc, p_int, cfg, t_go, miss, term);
+  cmd.kinematic_feasible = true;
   if (mode == Mode::Reacquire || mode == Mode::CoastSeeker) {
     apply_reacquire_yaw(&cmd, own, tgt, seeker, cfg);
   }

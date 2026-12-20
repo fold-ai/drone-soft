@@ -27,6 +27,153 @@ CLASS_FROM_NAME = {
 }
 
 
+# Envelope is km/h; convert once. Loops use m/s.
+KMH_TO_MPS = 1000.0 / 3600.0
+INTERCEPTOR_VMIN_MPS = 400.0 * KMH_TO_MPS
+INTERCEPTOR_VMAX_MPS = 600.0 * KMH_TO_MPS
+INTERCEPTOR_CRUISE_MPS = 500.0 * KMH_TO_MPS
+TARGET_VMAX_MPS = 800.0 * KMH_TO_MPS
+T_GO_MAX_S = 60.0
+SITE_FENCE_M = 2000.0
+
+
+def _dot(a: list[float], b: list[float]) -> float:
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _sub(a: list[float], b: list[float]) -> list[float]:
+    return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+
+
+def _add(a: list[float], b: list[float]) -> list[float]:
+    return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+
+
+def _scale(a: list[float], s: float) -> list[float]:
+    return [a[0] * s, a[1] * s, a[2] * s]
+
+
+def _norm(a: list[float]) -> float:
+    return (_dot(a, a)) ** 0.5
+
+
+def _earliest_t(a: float, b: float, c: float, t_max: float) -> Optional[float]:
+    def accept(t: float) -> Optional[float]:
+        if t != t or t < -1e-6 or t > t_max:
+            return None
+        return max(0.0, t)
+
+    if abs(a) < 1e-8:
+        if abs(b) < 1e-9:
+            return 0.0 if abs(c) < 1e-9 else None
+        return accept(-c / b)
+    disc = b * b - 4.0 * a * c
+    if disc < 0.0:
+        return None
+    s = disc**0.5
+    t1 = accept((-b - s) / (2.0 * a))
+    t2 = accept((-b + s) / (2.0 * a))
+    if t1 is not None and t2 is not None:
+        return min(t1, t2)
+    return t1 if t1 is not None else t2
+
+
+def solve_lead_intercept(
+    interceptor_p: list[float],
+    target_p: list[float],
+    target_v: list[float],
+    *,
+    v_min: float = INTERCEPTOR_VMIN_MPS,
+    v_max: float = INTERCEPTOR_VMAX_MPS,
+    cruise: float = INTERCEPTOR_CRUISE_MPS,
+    fence_m: float = SITE_FENCE_M,
+) -> dict[str, Any]:
+    """Collision-triangle lead intercept. Speeds are m/s."""
+    out: dict[str, Any] = {
+        "feasible": False,
+        "n": 0.0,
+        "e": 0.0,
+        "d": 0.0,
+        "t_go_s": 0.0,
+        "interceptor_mps": 0.0,
+        "target_mps": _norm(target_v),
+        "track_id": 0,
+        "reason": "init",
+    }
+    vt = out["target_mps"]
+    if vt > TARGET_VMAX_MPS + 1e-6:
+        out["reason"] = "too fast"
+        return out
+    v_max = max(1.0, v_max)
+    v_min = min(max(1.0, v_min), v_max)
+    cruise = min(max(cruise, v_min), v_max)
+    r = _sub(target_p, interceptor_p)
+    best_out: Optional[dict[str, Any]] = None
+    any_hit = False
+    for v_i in (cruise, v_max, v_min):
+        a = _dot(target_v, target_v) - v_i * v_i
+        b = 2.0 * _dot(r, target_v)
+        c = _dot(r, r)
+        t = _earliest_t(a, b, c, T_GO_MAX_S)
+        if t is None:
+            continue
+        pip = _add(target_p, _scale(target_v, t))
+        cand = dict(out)
+        cand.update(
+            feasible=True,
+            n=pip[0],
+            e=pip[1],
+            d=pip[2],
+            t_go_s=t,
+            interceptor_mps=v_i,
+            reason="lead intercept",
+        )
+        any_hit = True
+        if (pip[0] ** 2 + pip[1] ** 2) ** 0.5 <= fence_m:
+            return cand
+        if best_out is None or t < best_out["t_go_s"]:
+            best_out = cand
+    if any_hit and best_out is not None:
+        best_out["feasible"] = False
+        best_out["reason"] = "outside geofence"
+        return best_out
+    range_m = _norm(r)
+    out["reason"] = "too far" if range_m / v_max > T_GO_MAX_S else "wrong heading"
+    return out
+
+
+def intercept_from_status(st: dict[str, Any]) -> dict[str, Any]:
+    tracks = list(st.get("tracks") or [])
+    tgt = None
+    des_id = int(st.get("track_id") or 0) if st.get("designated") else 0
+    if des_id:
+        tgt = next((t for t in tracks if int(t.get("track_id") or 0) == des_id), None)
+    if tgt is None:
+        tgt = next((t for t in tracks if str(t.get("class") or "") == "drone"), None)
+    own = st.get("ownship") or {}
+    own_p = [float(own.get("n") or 0), float(own.get("e") or 0), float(own.get("d") or 0)]
+    if tgt is None:
+        return {
+            "feasible": False,
+            "n": 0.0,
+            "e": 0.0,
+            "d": 0.0,
+            "t_go_s": 0.0,
+            "interceptor_mps": 0.0,
+            "target_mps": 0.0,
+            "track_id": 0,
+            "reason": "no track",
+        }
+    pip = solve_lead_intercept(
+        own_p,
+        [float(tgt.get("n") or 0), float(tgt.get("e") or 0), float(tgt.get("d") or 0)],
+        [float(tgt.get("vn") or 0), float(tgt.get("ve") or 0), float(tgt.get("vd") or 0)],
+        fence_m=float((st.get("site") or {}).get("ring_m") or SITE_FENCE_M),
+    )
+    pip["track_id"] = int(tgt.get("track_id") or 0)
+    return pip
+
+
 def class_id(payload: dict[str, Any], default: int = 1) -> int:
     raw = payload.get("classification", default)
     if isinstance(raw, str):
@@ -269,6 +416,7 @@ class PanelState:
         s["seeker_track_id"] = int(s.get("track_id") or 0)
         s["legal_banner"] = s.get("legal_banner") or "NET/INERT — no EMP/HPM"
         s.setdefault("intercept", {"phase": "idle", "track_id": 0, "sil": False, "reason": ""})
+        s["intercept_point"] = intercept_from_status(s)
         return s
 
     def set_bmp(self, bmp: bytes) -> None:
@@ -550,6 +698,12 @@ class RosBridge:
         return {"ok": bool(res.accepted), "reason": res.reason, "designation_seq": int(res.designation_seq)}
 
     def _arm(self, track_id: int) -> dict[str, Any]:
+        lead = intercept_from_status(STATE.snapshot())
+        if not lead.get("feasible"):
+            return {
+                "ok": False,
+                "reason": "kinematic intercept infeasible: " + str(lead.get("reason") or ""),
+            }
         req = self.RequestArmTakeoff.Request()
         req.track_id = track_id
         if not self.cli_arm.wait_for_service(timeout_sec=2.0):
@@ -653,6 +807,12 @@ class RosBridge:
             return {"ok": False, "reason": "arm required before fire"}
         if snap.get("inhibit_people") or snap.get("inhibit_ground"):
             return {"ok": False, "reason": "fire inhibited"}
+        lead = intercept_from_status(snap)
+        if not lead.get("feasible"):
+            return {
+                "ok": False,
+                "reason": "kinematic intercept infeasible: " + str(lead.get("reason") or ""),
+            }
         locked = bool(snap.get("locked") or snap.get("seeker_locked"))
         if locked:
             msg = self.OperatorCommand()

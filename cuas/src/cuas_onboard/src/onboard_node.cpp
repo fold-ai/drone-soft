@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <limits>
+#include <string_view>
 
 namespace cuas_onboard {
 
@@ -17,9 +18,11 @@ OnboardNode::OnboardNode(const rclcpp::NodeOptions& options)
   declare_parameter("r_engage_m", 25.0);
   declare_parameter("r_eff_m", 8.0);
   declare_parameter("nav_constant", 4.0);
-  declare_parameter("v_max_mps", 30.0);
+  declare_parameter("v_min_mps", cuas::kInterceptorVMinMps);
+  declare_parameter("v_max_mps", cuas::kInterceptorVMaxMps);
+  declare_parameter("target_v_max_mps", cuas::kTargetVMaxMps);
   declare_parameter("a_max_mps2", 25.0);
-  declare_parameter("geofence_radius_m", 1500.0);
+  declare_parameter("geofence_radius_m", 2000.0);
   declare_parameter("use_apn", true);
   declare_parameter("hitl_required_for_fire", true);
   declare_parameter("r_seeker_lock_m", 400.0);
@@ -57,11 +60,14 @@ OnboardNode::OnboardNode(const rclcpp::NodeOptions& options)
   gates_.closing_mps_min = get_parameter("closing_mps_min").as_double();
 
   gcfg_.nav_constant = get_parameter("nav_constant").as_double();
+  gcfg_.v_min_mps = get_parameter("v_min_mps").as_double();
   gcfg_.v_max_mps = get_parameter("v_max_mps").as_double();
+  gcfg_.target_v_max_mps = get_parameter("target_v_max_mps").as_double();
   gcfg_.a_max_mps2 = get_parameter("a_max_mps2").as_double();
   gcfg_.r_eff_m = mode_cfg_.r_eff_m;
   gcfg_.r_engage_m = mode_cfg_.r_engage_m;
   gcfg_.r_seeker_m = mode_cfg_.r_seeker_m;
+  gcfg_.fence_radius_m = get_parameter("geofence_radius_m").as_double();
   gcfg_.use_apn = get_parameter("use_apn").as_bool();
 
   recap_cfg_.fov_az_rad = get_parameter("fov_az_rad").as_double();
@@ -222,7 +228,18 @@ void OnboardNode::tick() {
   in.seeker_range_m = seeker_.range_valid ? seeker_.range_m : fused.range_m;
   in.seeker_quality = seeker_.quality;
   in.geofence_ok = !ownship_.valid || geofence_.contains(ownship_.state.p);
-  in.intercept_in_fence = !fused.valid || geofence_.contains(fused.state.p);
+  cuas::InterceptSolution lead;
+  if (fused.valid && ownship_.valid) {
+    auto ib = cuas::intercept_bounds_from(gcfg_);
+    ib.fence_origin_ned = geofence_.config().origin_ned;
+    ib.fence_radius_m = geofence_.config().radius_h_m;
+    lead = cuas::solve_lead_intercept(ownship_.state.p, fused.state.p, fused.state.v, ib);
+  }
+  const bool have_lead = fused.valid && ownship_.valid;
+  in.intercept_feasible = !have_lead || lead.feasible;
+  in.intercept_in_fence =
+      !have_lead || lead.feasible ||
+      (lead.reason != nullptr && std::string_view(lead.reason) != "outside geofence");
   in.class_person = seeker_.classification == cuas::Classification::Person;
   in.class_bird = seeker_.classification == cuas::Classification::Bird;
   in.class_uas = !in.class_person && !in.class_bird;

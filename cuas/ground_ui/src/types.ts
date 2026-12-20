@@ -95,6 +95,17 @@ export interface StationStatus {
     sil?: boolean;
     reason?: string;
   };
+  intercept_point?: {
+    feasible: boolean;
+    n: number;
+    e: number;
+    d: number;
+    t_go_s: number;
+    interceptor_mps: number;
+    target_mps: number;
+    track_id: number;
+    reason?: string;
+  };
 }
 
 export const TAC = {

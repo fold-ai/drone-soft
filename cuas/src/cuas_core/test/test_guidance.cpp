@@ -5,6 +5,8 @@
 
 #include <gtest/gtest.h>
 
+#include <string>
+
 using namespace cuas;
 
 TEST(Guidance, PnClosesOnHeadOnTarget) {
@@ -69,6 +71,73 @@ TEST(Guidance, TerminalAccelOnlyUsesFusedRange) {
   EXPECT_FALSE(cmd.position_valid);
   EXPECT_FALSE(cmd.velocity_valid);
   EXPECT_TRUE(cmd.acceleration_valid);
+}
+
+TEST(Kinematics, LeadInterceptIsCollisionTriangleNotCurrentPos) {
+  const Vec3 own{0.0, 0.0, 0.0};
+  const Vec3 tgt{1600.0, 0.0, -80.0};
+  const Vec3 vt{-kmh_to_mps(200.0), 0.0, 0.0};  // 200 km/h inbound
+  const auto lead = solve_lead_intercept(own, tgt, vt);
+  ASSERT_TRUE(lead.feasible) << lead.reason;
+  EXPECT_LT(lead.intercept_ned.x(), tgt.x());  // lead, not current
+  EXPECT_GT(lead.intercept_ned.x(), 0.0);
+  EXPECT_GT(lead.t_go_s, 1.0);
+  EXPECT_LT(lead.t_go_s, 30.0);
+  EXPECT_NEAR(lead.interceptor_speed_mps, kInterceptorCruiseMps, 1.0);
+  EXPECT_NEAR(lead.target_speed_mps, kmh_to_mps(200.0), 0.1);
+  // Interceptor arrives at p_int at t_go at cruise speed.
+  EXPECT_NEAR((lead.intercept_ned - own).norm(), lead.interceptor_speed_mps * lead.t_go_s, 2.0);
+}
+
+TEST(Kinematics, TooFastTargetFailClosed) {
+  const Vec3 own{0, 0, 0};
+  const Vec3 tgt{400.0, 0, -40};
+  const Vec3 vt{-kmh_to_mps(900.0), 0, 0};  // above 800 km/h envelope
+  const auto lead = solve_lead_intercept(own, tgt, vt);
+  EXPECT_FALSE(lead.feasible);
+  EXPECT_STREQ(lead.reason, "too fast");
+}
+
+TEST(Kinematics, RecedingFasterThanInterceptorFailClosed) {
+  InterceptBounds b;
+  b.interceptor_v_min_mps = kmh_to_mps(400.0);
+  b.interceptor_v_max_mps = kmh_to_mps(600.0);
+  const Vec3 own{0, 0, 0};
+  const Vec3 tgt{300.0, 0, -40};
+  const Vec3 vt{kmh_to_mps(700.0), 0, 0};  // fleeing at 700, interceptor max 600
+  const auto lead = solve_lead_intercept(own, tgt, vt, b);
+  EXPECT_FALSE(lead.feasible);
+  EXPECT_TRUE(std::string(lead.reason) == "wrong heading" || std::string(lead.reason) == "too far")
+      << lead.reason;
+}
+
+TEST(Kinematics, InterceptOutsideFenceFailClosed) {
+  InterceptBounds b;
+  b.fence_radius_m = 200.0;
+  const Vec3 own{0, 0, 0};
+  const Vec3 tgt{1800.0, 0, -40};
+  const Vec3 vt{kmh_to_mps(150.0), 0, 0};  // outbound, intercept still far
+  const auto lead = solve_lead_intercept(own, tgt, vt, b);
+  EXPECT_FALSE(lead.feasible);
+  EXPECT_STREQ(lead.reason, "outside geofence");
+}
+
+TEST(Guidance, PnUsesLeadIntercept) {
+  Ownship own;
+  own.valid = true;
+  own.state.p = {0.0, 0.0, -20.0};
+  own.state.v = {kInterceptorCruiseMps, 0.0, 0.0};
+  FusionOutput tgt;
+  tgt.valid = true;
+  tgt.state.p = {1600.0, 40.0, -80.0};
+  tgt.state.v = {-kmh_to_mps(200.0), 0.0, 0.0};
+  GuidanceConfig cfg;
+  const auto cmd = compute_guidance(own, tgt, cfg, Mode::Midcourse, nullptr);
+  ASSERT_TRUE(cmd.valid);
+  ASSERT_TRUE(cmd.kinematic_feasible);
+  EXPECT_LT(cmd.intercept_ned.x(), tgt.state.p.x());
+  EXPECT_GT(cmd.vel_ned.norm(), kInterceptorVMinMps - 1.0);
+  EXPECT_LE(cmd.vel_ned.norm(), kInterceptorVMaxMps + 1.0);
 }
 
 TEST(Kinematics, PredictUsesTvalidNotNow) {

@@ -10,7 +10,7 @@ OffboardSink::OffboardSink(const rclcpp::NodeOptions& options)
     : rclcpp::Node("px4_offboard_sink", options) {
   declare_parameter("rate_hz", 50.0);          // setpoints ~50 Hz
   declare_parameter("heartbeat_hz", 10.0);     // OffboardControlMode analog
-  declare_parameter("v_max_mps", 30.0);
+  declare_parameter("v_max_mps", 166.66666666666666);  // 600 km/h, m/s
   declare_parameter("a_max_mps2", 25.0);
   declare_parameter("tau_v_s", 0.4);
   declare_parameter("start_n", 0.0);

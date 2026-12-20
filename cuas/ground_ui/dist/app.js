@@ -459,6 +459,47 @@ function bootMap(el) {
                     }
                 }
             }
+            const pip = st.intercept_point;
+            if (pip && (pip.feasible || (pip.n !== 0 && pip.e !== 0))) {
+                const pll = nedToLla(pip.n, pip.e, site);
+                const hooked = st.tracks.find((tr) => tr.track_id === (pip.track_id || selectedTrack));
+                const own = st.ownship;
+                if (own) {
+                    const oll = nedToLla(own.n, own.e, site);
+                    L.polyline([
+                        [oll.lat, oll.lon],
+                        [pll.lat, pll.lon],
+                    ], {
+                        color: pip.feasible ? "#00E5FF" : TAC.red,
+                        weight: 2,
+                        opacity: 0.9,
+                        dashArray: "6 8",
+                    }).addTo(next);
+                }
+                if (hooked) {
+                    const tll = nedToLla(hooked.n, hooked.e, site);
+                    L.polyline([
+                        [tll.lat, tll.lon],
+                        [pll.lat, pll.lon],
+                    ], { color: TAC.yellow, weight: 1.5, opacity: 0.75, dashArray: "2 8" }).addTo(next);
+                }
+                L.circleMarker([pll.lat, pll.lon], {
+                    radius: 7,
+                    color: "#fff",
+                    weight: 2,
+                    fillColor: pip.feasible ? "#00E5FF" : TAC.red,
+                    fillOpacity: 1,
+                }).addTo(next);
+                L.marker([pll.lat, pll.lon], {
+                    icon: L.divIcon({
+                        className: "cop-marker",
+                        html: `<div style="color:${pip.feasible ? "#00E5FF" : TAC.red};font:800 12px Inter,sans-serif;text-shadow:0 0 6px #000;white-space:nowrap">PIP · T${pip.track_id || "—"} · ${pip.t_go_s.toFixed(1)}s</div>`,
+                        iconSize: [160, 18],
+                        iconAnchor: [80, 22],
+                    }),
+                    interactive: false,
+                }).addTo(next);
+            }
             const ix = activeIntercept(st);
             if (ix.phase === "closing" || ix.phase === "kill") {
                 const u = Math.min(1, (performance.now() - ix.t0) / 2400);
@@ -669,6 +710,31 @@ function renderMission(st, live) {
         ib.style.display = ix.phase === "idle" ? "none" : "block";
         ib.textContent =
             ix.phase === "kill" ? `KILL · T${ix.track_id} · NET/INERT` : `INTERCEPT · T${ix.track_id}`;
+    }
+    const pipEl = document.getElementById("pip-hud");
+    const pip = st.intercept_point;
+    if (pipEl) {
+        if (!pip) {
+            pipEl.textContent = "PIP —";
+        }
+        else if (pip.feasible) {
+            const tgtKmh = pip.target_mps * 3.6;
+            const intKmh = pip.interceptor_mps * 3.6;
+            pipEl.textContent = `PIP T${pip.track_id} · ${pip.t_go_s.toFixed(1)}s · tgt ${tgtKmh.toFixed(0)} km/h · int ${intKmh.toFixed(0)} km/h`;
+            pipEl.style.color = "#00E5FF";
+        }
+        else {
+            pipEl.textContent = `NO INTERCEPT · ${pip.reason || "infeasible"}`;
+            pipEl.style.color = TAC.red;
+        }
+    }
+    const pipTgo = document.getElementById("pip-tgo");
+    if (pipTgo) {
+        pipTgo.textContent = pip
+            ? pip.feasible
+                ? `${pip.t_go_s.toFixed(1)} s`
+                : pip.reason || "infeasible"
+            : "—";
     }
     $("btnFire").disabled = !fireEnabled(st);
     $("btn-arm").disabled = !st.designated || st.abort_latched || selectedClass !== "drone";

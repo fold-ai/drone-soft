@@ -65,6 +65,8 @@ class TestOperatorPanelAssets(unittest.TestCase):
             "btn-world",
             "btn-reset",
             "tile.openstreetmap.org",
+            "pip-hud",
+            "pip-tgo",
         ):
             self.assertIn(needle, html)
         self.assertIn("id=\"btnFire\"", html)
@@ -117,6 +119,9 @@ class TestOperatorPanelHttp(unittest.TestCase):
             with urllib.request.urlopen("http://127.0.0.1:18088/api/status", timeout=1) as r:
                 mid = json.loads(r.read().decode())
             self.assertEqual((mid.get("intercept") or {}).get("phase"), "closing")
+            pip = mid.get("intercept_point") or {}
+            self.assertIn("feasible", pip)
+            self.assertIn("t_go_s", pip)
             rst = post("/api/reset", {})
             self.assertTrue(rst["ok"])
             abort = post("/api/abort", {"track_id": 7})

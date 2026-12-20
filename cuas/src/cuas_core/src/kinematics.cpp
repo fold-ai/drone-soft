@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace cuas {
 
@@ -89,6 +90,111 @@ double time_to_go(const Vec3& r, const Vec3& v_rel, double fallback_speed) {
   }
   const double spd = std::max(fallback_speed, 1.0);
   return range / spd;
+}
+
+namespace {
+
+bool finite_vec(const Vec3& v) { return v.allFinite(); }
+
+std::optional<double> earliest_t_go(double a, double b, double c, double t_max) {
+  constexpr double kEps = 1e-9;
+  auto accept = [t_max](double t) -> std::optional<double> {
+    if (!std::isfinite(t) || t < -1e-6 || t > t_max) {
+      return std::nullopt;
+    }
+    return std::max(0.0, t);
+  };
+  if (std::abs(a) < 1e-8) {
+    if (std::abs(b) < kEps) {
+      return std::abs(c) < kEps ? std::optional<double>(0.0) : std::nullopt;
+    }
+    return accept(-c / b);
+  }
+  const double disc = b * b - 4.0 * a * c;
+  if (disc < 0.0) {
+    return std::nullopt;
+  }
+  const double s = std::sqrt(disc);
+  const double t1 = (-b - s) / (2.0 * a);
+  const double t2 = (-b + s) / (2.0 * a);
+  const auto a1 = accept(t1);
+  const auto a2 = accept(t2);
+  if (a1 && a2) {
+    return std::min(*a1, *a2);
+  }
+  return a1 ? a1 : a2;
+}
+
+InterceptSolution solve_at_speed(const Vec3& interceptor_p, const Vec3& target_p,
+                                 const Vec3& target_v, double v_i, double t_max) {
+  InterceptSolution o;
+  o.interceptor_speed_mps = v_i;
+  o.target_speed_mps = target_v.norm();
+  const Vec3 r = target_p - interceptor_p;
+  const double a = target_v.squaredNorm() - v_i * v_i;
+  const double b = 2.0 * r.dot(target_v);
+  const double c = r.squaredNorm();
+  const auto t = earliest_t_go(a, b, c, t_max);
+  if (!t) {
+    o.reason = "wrong heading";
+    return o;
+  }
+  o.t_go_s = *t;
+  o.intercept_ned = target_p + target_v * o.t_go_s;
+  o.feasible = true;
+  o.reason = "lead intercept";
+  return o;
+}
+
+bool in_fence(const InterceptSolution& s, const InterceptBounds& b) {
+  const Vec3 d = s.intercept_ned - b.fence_origin_ned;
+  return std::hypot(d.x(), d.y()) <= b.fence_radius_m;
+}
+
+}  // namespace
+
+InterceptSolution solve_lead_intercept(const Vec3& interceptor_p, const Vec3& target_p,
+                                       const Vec3& target_v, const InterceptBounds& b) {
+  InterceptSolution o;
+  if (!finite_vec(interceptor_p) || !finite_vec(target_p) || !finite_vec(target_v)) {
+    o.reason = "nonfinite kinematics";
+    return o;
+  }
+  const double v_t = target_v.norm();
+  o.target_speed_mps = v_t;
+  if (v_t > b.target_v_max_mps + 1e-6) {
+    o.reason = "too fast";
+    return o;
+  }
+
+  const double v_max = std::max(1.0, b.interceptor_v_max_mps);
+  const double v_min = std::clamp(b.interceptor_v_min_mps, 1.0, v_max);
+  const double v_cruise = std::clamp(b.interceptor_cruise_mps, v_min, v_max);
+  const double speeds[3] = {v_cruise, v_max, v_min};
+
+  InterceptSolution best_out;
+  bool any = false;
+  for (double v_i : speeds) {
+    auto cand = solve_at_speed(interceptor_p, target_p, target_v, v_i, b.t_go_max_s);
+    if (!cand.feasible) {
+      continue;
+    }
+    any = true;
+    if (in_fence(cand, b)) {
+      return cand;
+    }
+    if (!best_out.feasible || cand.t_go_s < best_out.t_go_s) {
+      best_out = cand;
+    }
+  }
+  if (any) {
+    best_out.feasible = false;
+    best_out.reason = "outside geofence";
+    return best_out;
+  }
+  const double range = (target_p - interceptor_p).norm();
+  o.reason = (range / std::max(v_max, 1.0) > b.t_go_max_s) ? "too far" : "wrong heading";
+  return o;
 }
 
 }  // namespace cuas
