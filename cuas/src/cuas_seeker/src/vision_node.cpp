@@ -1,9 +1,14 @@
 #include "cuas_seeker/vision_node.hpp"
 
+#include "cuas_core/kalibr_camchain.hpp"
 #include "cuas_core/kinematics.hpp"
 #include "cuas_onboard/conversions.hpp"
 
+#include <ament_index_cpp/get_package_share_directory.hpp>
 #include <opencv2/imgproc.hpp>
+
+#include <exception>
+#include <string>
 
 namespace cuas_seeker {
 
@@ -29,10 +34,38 @@ VisionNode::VisionNode(const rclcpp::NodeOptions& options) : rclcpp::Node("cuas_
   declare_parameter("lock_min_box_side_px", 6.0);
   declare_parameter("lock_min_box_area_px", 64.0);
   declare_parameter("lock_quality_min", 0.6);
+  declare_parameter("camchain_yaml", std::string(""));
 
   cam_ = cuas::CameraModel::from_fov(get_parameter("width").as_int(), get_parameter("height").as_int(),
                                      get_parameter("fov_az_rad").as_double(),
                                      get_parameter("fov_el_rad").as_double());
+  cuas::KalibrCamchain camchain = cuas::sil_placeholder_camchain();
+  std::string camchain_path = get_parameter("camchain_yaml").as_string();
+  if (camchain_path.empty()) {
+    try {
+      camchain_path = ament_index_cpp::get_package_share_directory("cuas_core") +
+                      "/config/camchain-imucam-sil.yaml";
+    } catch (const std::exception&) {
+      camchain_path.clear();
+    }
+  }
+  if (!camchain_path.empty()) {
+    std::string err;
+    if (cuas::load_kalibr_camchain(camchain_path, &camchain, &err)) {
+      cam_ = cuas::camera_from_camchain(camchain);
+      RCLCPP_INFO(get_logger(), "Loaded Kalibr-shaped camchain %s (measured=%s)",
+                  camchain_path.c_str(), camchain.measured ? "true" : "false");
+      if (!camchain.measured) {
+        RCLCPP_WARN(get_logger(),
+                    "T_cam_imu is a SIL placeholder; cannot run Kalibr without a camera (%s)",
+                    camchain.reason.c_str());
+      }
+    } else {
+      RCLCPP_WARN(get_logger(), "camchain load failed (%s); using compiled SIL T_cam_imu",
+                  err.c_str());
+      camchain = cuas::sil_placeholder_camchain();
+    }
+  }
   dnn_idle_in_midcourse_ = get_parameter("dnn_idle_in_midcourse").as_bool();
   gates_.r_seeker_min_m = get_parameter("r_seeker_min_m").as_double();
   gates_.r_seeker_lock_m = get_parameter("r_seeker_lock_m").as_double();
@@ -55,6 +88,7 @@ VisionNode::VisionNode(const rclcpp::NodeOptions& options) : rclcpp::Node("cuas_
   cfg.cam = cam_;
   cfg.gates = gates_;
   cfg.handover = cuas::handover_from_gates(gates_);
+  cfg.handover.camchain = camchain;
   cfg.lock.min_conf = static_cast<float>(get_parameter("lock_min_conf").as_double());
   cfg.lock.min_box_side_px = static_cast<float>(get_parameter("lock_min_box_side_px").as_double());
   cfg.lock.min_box_area_px = static_cast<float>(get_parameter("lock_min_box_area_px").as_double());

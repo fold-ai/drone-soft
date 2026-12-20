@@ -2,6 +2,7 @@
 
 #include "cuas_core/camera_model.hpp"
 #include "cuas_core/handover_gates.hpp"
+#include "cuas_core/kalibr_camchain.hpp"
 
 #include <string>
 #include <vector>
@@ -26,6 +27,8 @@ struct HandoverConfig {
   double los_gate_rad = 0.06;
   double nis_gate = 9.21;
   double sigma_px = 8.0;
+  /// SIL default is the Kalibr-shaped FRD→optical placeholder (not measured).
+  KalibrCamchain camchain{};
 };
 
 inline HandoverConfig handover_from_gates(const HandoverGates& g) {

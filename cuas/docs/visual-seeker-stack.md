@@ -299,7 +299,7 @@ Work against the existing `cuas_*` ICD. No effector internals. No live chase.
 **Week 1**
 
 1. Freeze this stack in `cuas_bringup` YAML (gates in §2.6, FOV 90–120°, `person_class_inhibit`, `no_fire_if_coasting`).
-2. **Associator** in `cuas_seeker` / `cuas_core`: project uplink→pixels with a placeholder `T_cam_imu`; χ² gate; 3-of-5; publish `SeekerMeasurement` with `associated_track_id`; fusion **ignores** id mismatch. Fixture: two truths, designated id must not switch.
+2. **Associator** in `cuas_seeker` / `cuas_core`: project uplink→pixels with Kalibr-shaped SIL `T_cam_imu` (`src/cuas_core/config/camchain-imucam-sil.yaml`; not a measured bag — no camera on this host); 3σ RSS cue gate; χ²; 3-of-5; publish `SeekerMeasurement` with `associated_track_id`; fusion **ignores** id mismatch. Fixture: two truths, designated id must not switch.
 3. Mode machine: wire **COAST_SEEKER** and **REACQUIRE** (today SIL jumps MIDCOURSE→TERMINAL on one mock lock). Dual-condition `handover_ok`.
 4. Fusion stub → **single EKF** with `update_seeker` (angles) + `update_uplink_imf`. Unit test: naive `R=P` at 20 Hz is overconfident; IMF is not. **Do not** instantiate CV/CA/CT mixing onboard.
 5. PX4 adapter contract: uXRCE-DDS, terminal **accel-only NaN** fields (even if still talking to SITL).
