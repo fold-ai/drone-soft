@@ -114,14 +114,31 @@ class TestContainerLaunch(unittest.TestCase):
         tracks = []
         seeker = []
         cans = []
+        airborne = {"ok": False}
+        locked_in_tube = {"hit": False}
+
+        def on_can(msg):
+            cans.append(msg)
+            if msg.airborne and msg.phase == PHASE_AIRBORNE:
+                airborne["ok"] = True
+
+        def on_seek(msg):
+            seeker.append(msg)
+            if msg.locked and not airborne["ok"]:
+                locked_in_tube["hit"] = True
+
         node.create_subscription(MissionMode, "/cuas/onboard/mission_mode", modes.append, 50)
         node.create_subscription(TrackUpdate, "/cuas/radio/track_update", tracks.append, _QOS_BE)
-        node.create_subscription(SeekerMeasurement, "/cuas/seeker/measurement", seeker.append, _QOS_BE)
-        node.create_subscription(CanisterStatus, "/cuas/canister/status", cans.append, _QOS_CAN)
+        node.create_subscription(SeekerMeasurement, "/cuas/seeker/measurement", on_seek, _QOS_BE)
+        node.create_subscription(CanisterStatus, "/cuas/canister/status", on_can, _QOS_CAN)
 
         self.assertTrue(
             _spin_until(node, 6.0, lambda: any(c.phase >= 1 for c in cans)),
             "expected canister INIT/READY while stowed",
+        )
+        self.assertFalse(
+            locked_in_tube["hit"],
+            "fail-closed: no seeker lock in tube (STOWED/INIT/READY/HATCH/EJECT)",
         )
         self.assertTrue(
             _spin_until(node, 8.0, lambda: any(c.phase == PHASE_AIRBORNE for c in cans)),
@@ -148,6 +165,10 @@ class TestContainerLaunch(unittest.TestCase):
             "expected vision lock on 1–3 m UAS",
         )
         self.assertFalse(any(s.locked and s.classification == CLASS_BIRD for s in seeker))
+        self.assertFalse(
+            locked_in_tube["hit"],
+            "fail-closed: no seeker lock until AIRBORNE (post-hatch)",
+        )
         self.assertTrue(
             _spin_until(node, 8.0, lambda: any(m.mode in (COAST_SEEKER, REACQUIRE) for m in modes)),
             "expected COAST_SEEKER/REACQUIRE after FOV loss",

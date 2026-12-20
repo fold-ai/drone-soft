@@ -31,7 +31,7 @@ class BlobUasDetector : public Detector {
 };
 
 /// YOLOX (Apache-2.0, Megvii) via OpenCV DNN. Not Ultralytics.
-/// TensorRT FP16 @1280 is the Orin path; this is the CPU/SIL ONNX fallback.
+/// Kept as a secondary CPU path; prefer onnxruntime SIL (`yolox_ort`) on x86.
 class OnnxYoloDetector : public Detector {
  public:
   explicit OnnxYoloDetector(const std::string& model_path, YoloxConfig cfg = {});
@@ -47,6 +47,10 @@ class OnnxYoloDetector : public Detector {
 
 std::unique_ptr<Detector> make_tensorrt_detector(const std::string& engine_path,
                                                  const YoloxConfig& cfg = {});
+
+/// CPU onnxruntime SIL. TensorRT is Orin-only; this is the x86 path.
+std::unique_ptr<Detector> make_ort_detector(const std::string& onnx_path,
+                                            const YoloxConfig& cfg = {});
 
 std::unique_ptr<Detector> create_detector(const std::string& backend, const std::string& model_path,
                                           const YoloxConfig& cfg = {});

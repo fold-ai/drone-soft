@@ -47,7 +47,7 @@ def generate_launch_description() -> LaunchDescription:
             LogInfo(
                 msg=(
                     "container SIL: stowed → GPS/att → designate+dead-man+ARM → hatch "
-                    "→ eject → MIDCOURSE → UAS lock (bird reject) → FOV coast"
+                    "→ eject → AIRBORNE → MIDCOURSE → UAS lock (no lock in tube; bird reject) → FOV coast"
                 )
             ),
             Node(
@@ -103,6 +103,7 @@ def generate_launch_description() -> LaunchDescription:
                 output="screen",
                 parameters=[
                     {
+                        "require_canister_launch": True,
                         "wingspan_m": 2.0,
                         "clamp_1_3m_drone": True,
                         "bird_enabled": True,
@@ -120,6 +121,7 @@ def generate_launch_description() -> LaunchDescription:
                 output="screen",
                 parameters=[
                     {
+                        "require_canister_launch": True,
                         "backend": "opencv_blob",
                         "fov_az_rad": 1.745,
                         "fov_el_rad": 1.22,

@@ -37,4 +37,16 @@ install(TARGETS cuas_px4_adapter_lib px4_offboard_sink canister_node
 )
 install(DIRECTORY include/ DESTINATION include)
 
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_offboard_sink test/test_offboard_sink.cpp TIMEOUT 30
+    ENV ROS_DOMAIN_ID=83)
+  target_link_libraries(test_offboard_sink cuas_px4_adapter_lib)
+  ament_target_dependencies(test_offboard_sink rclcpp cuas_msgs)
+  ament_add_gtest(test_canister_node test/test_canister_node.cpp TIMEOUT 30
+    ENV ROS_DOMAIN_ID=84)
+  target_link_libraries(test_canister_node cuas_px4_adapter_lib)
+  ament_target_dependencies(test_canister_node rclcpp cuas_msgs)
+endif()
+
 ament_package()

@@ -222,6 +222,7 @@ struct ModeInput {
   bool class_person = false;
   bool seeker_ambiguous = false;
   /// Tube/canister SIL: stay DESIGNATED (no offboard) until airborne.
+  /// Seeker lock is also fail-closed until airborne when canister_required.
   bool canister_required = false;
   bool canister_airborne = true;
 };
