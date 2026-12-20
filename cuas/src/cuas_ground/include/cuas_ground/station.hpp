@@ -36,6 +36,7 @@ struct StationSnapshot {
   bool deadman_ok = false;
   bool arm_requested = false;
   bool rtb_latched = false;
+  bool kill_latched = false;
   cuas::Classification operator_class = cuas::Classification::Unknown;
   std::string radar_source = "synthetic";
   uint8_t radar_track_count = 0;

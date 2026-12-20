@@ -328,7 +328,14 @@ class PanelState:
             "seeker_locked": False,
             "legal_banner": "NET/INERT — no EMP/HPM",
             "radar_source": "synthetic",
-            "intercept": {"phase": "idle", "track_id": 0, "sil": False, "reason": ""},
+            "kill_latched": False,
+            "intercept": {
+                "phase": "idle",
+                "track_id": 0,
+                "sil": False,
+                "guidance": "none",
+                "reason": "",
+            },
             "canister": {
                 "phase": "STOWED",
                 "phase_id": 0,
@@ -415,7 +422,30 @@ class PanelState:
         s["seeker_locked"] = bool(s.get("locked") or s.get("seeker_locked"))
         s["seeker_track_id"] = int(s.get("track_id") or 0)
         s["legal_banner"] = s.get("legal_banner") or "NET/INERT — no EMP/HPM"
-        s.setdefault("intercept", {"phase": "idle", "track_id": 0, "sil": False, "reason": ""})
+        s.setdefault(
+            "intercept",
+            {"phase": "idle", "track_id": 0, "sil": False, "guidance": "none", "reason": ""},
+        )
+        inter = dict(s.get("intercept") or {})
+        kill = bool(s.get("kill_latched"))
+        mock_ix = inter.get("phase") in ("closing", "kill")
+        if kill or mode == 5:
+            inter["phase"] = "kill"
+            inter["guidance"] = "seeker-los"
+        elif mock_ix:
+            inter.setdefault("guidance", "seeker-los" if inter.get("phase") == "kill" else "radar-pn")
+        elif mode in (4, 8, 9):
+            inter["phase"] = "handover"
+            inter["guidance"] = "seeker-los"
+            inter["track_id"] = int(s.get("track_id") or 0)
+        elif mode in (2, 3):
+            inter["phase"] = "midcourse"
+            inter["guidance"] = "radar-pn"
+            inter["track_id"] = int(s.get("track_id") or 0)
+        else:
+            inter["phase"] = "idle"
+            inter["guidance"] = "none"
+        s["intercept"] = inter
         s["intercept_point"] = intercept_from_status(s)
         return s
 
@@ -774,7 +804,8 @@ class RosBridge:
             air_mode_id=0,
             track_id=0,
             reason="reset",
-            intercept={"phase": "idle", "track_id": 0, "sil": False, "reason": ""},
+            kill_latched=False,
+            intercept={"phase": "idle", "track_id": 0, "sil": False, "guidance": "none", "reason": ""},
             canister={
                 "phase": "STOWED",
                 "phase_id": 0,
@@ -814,21 +845,16 @@ class RosBridge:
                 "reason": "kinematic intercept infeasible: " + str(lead.get("reason") or ""),
             }
         locked = bool(snap.get("locked") or snap.get("seeker_locked"))
-        if locked:
-            msg = self.OperatorCommand()
-            msg.command = 6
-            msg.track_id = track_id
-            msg.note = "HITL fire net/inert"
-            self.pub_op.publish(msg)
-            self._begin_intercept(track_id, sil=False, reason="fire (net/inert)")
-            return {"ok": True, "reason": "fire published (command=6, net/inert)", "intercept": True}
-        self._begin_intercept(track_id, sil=True, reason="sil intercept (net/inert)")
-        return {
-            "ok": True,
-            "reason": "sil intercept (net/inert, COP; no live fire)",
-            "sil_intercept": True,
-            "intercept": True,
-        }
+        if not locked:
+            return {"ok": False, "reason": "lock required for live FIRE (net/inert)"}
+        msg = self.OperatorCommand()
+        msg.command = 6
+        msg.track_id = track_id
+        msg.note = "HITL fire net/inert"
+        self.pub_op.publish(msg)
+        STATE.update(kill_latched=True)
+        self._begin_intercept(track_id, sil=False, reason="fire (net/inert)")
+        return {"ok": True, "reason": "fire published (command=6, net/inert)", "intercept": True}
 
     def _mock_dispatch(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
         cls = class_id(payload, 1)
@@ -882,7 +908,14 @@ class RosBridge:
                 mode=0,
                 air_mode="IDLE",
                 reason="reset",
-                intercept={"phase": "idle", "track_id": 0, "sil": False, "reason": ""},
+                kill_latched=False,
+                intercept={
+                    "phase": "idle",
+                    "track_id": 0,
+                    "sil": False,
+                    "guidance": "none",
+                    "reason": "",
+                },
             )
             return {"ok": True, "reason": "reset"}
         if path == "/api/deadman":

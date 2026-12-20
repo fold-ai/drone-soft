@@ -114,6 +114,19 @@ function mockStatus(t) {
                 link_pct: 88,
             },
         ],
+        intercept: {
+            phase: aborted
+                ? "idle"
+                : locked && phase >= 30
+                    ? "kill"
+                    : locked
+                        ? "handover"
+                        : armed
+                            ? "midcourse"
+                            : "idle",
+            track_id: designated ? 42 : 0,
+            guidance: locked ? "seeker-los" : armed ? "radar-pn" : "none",
+        },
         tracks: [
             {
                 track_id: 42,
@@ -250,20 +263,35 @@ let cursorTouched = false;
 const t0 = performance.now();
 let localIntercept = { phase: "idle", track_id: 0, t0: 0, fromN: 0, fromE: 0, toN: 0, toE: 0, sil: false };
 function activeIntercept(st) {
+    const server = st.intercept?.phase ?? "idle";
+    const liveStack = server === "midcourse" || server === "handover" || server === "kill";
+    if (liveStack) {
+        const tgt = st.tracks.find((t) => t.track_id === (st.intercept?.track_id || selectedTrack));
+        const own = st.ownship;
+        return {
+            phase: server,
+            track_id: st.intercept?.track_id ?? selectedTrack,
+            t0: localIntercept.t0 || performance.now(),
+            fromN: own?.n ?? 0,
+            fromE: own?.e ?? 0,
+            toN: tgt?.n ?? 40,
+            toE: tgt?.e ?? 0,
+            sil: !!st.intercept?.sil,
+        };
+    }
     if (localIntercept.phase !== "idle") {
         if (localIntercept.phase === "closing" && performance.now() - localIntercept.t0 > 2400) {
             localIntercept = { ...localIntercept, phase: "kill" };
         }
         return localIntercept;
     }
-    const p = st.intercept?.phase ?? "idle";
-    if (p === "idle") {
+    if (server === "idle") {
         return localIntercept;
     }
     const tgt = st.tracks.find((t) => t.track_id === (st.intercept?.track_id || selectedTrack));
     const own = st.ownship;
     return {
-        phase: p,
+        phase: server,
         track_id: st.intercept?.track_id ?? selectedTrack,
         t0: performance.now(),
         fromN: own?.n ?? 0,
@@ -501,12 +529,24 @@ function bootMap(el) {
                 }).addTo(next);
             }
             const ix = activeIntercept(st);
+            const tll = nedToLla(ix.toN, ix.toE, site);
+            if (ix.phase === "handover" || ix.phase === "midcourse") {
+                const oll = nedToLla(ix.fromN, ix.fromE, site);
+                L.polyline([
+                    [oll.lat, oll.lon],
+                    [tll.lat, tll.lon],
+                ], {
+                    color: ix.phase === "handover" ? TAC.red : "#00E5FF",
+                    weight: ix.phase === "handover" ? 3 : 2,
+                    opacity: 0.9,
+                    dashArray: ix.phase === "handover" ? undefined : "6 8",
+                }).addTo(next);
+            }
             if (ix.phase === "closing" || ix.phase === "kill") {
                 const u = Math.min(1, (performance.now() - ix.t0) / 2400);
                 const n = ix.fromN + (ix.toN - ix.fromN) * (ix.phase === "kill" ? 1 : u);
                 const e = ix.fromE + (ix.toE - ix.fromE) * (ix.phase === "kill" ? 1 : u);
                 const ill = nedToLla(n, e, site);
-                const tll = nedToLla(ix.toN, ix.toE, site);
                 L.polyline([
                     [nedToLla(ix.fromN, ix.fromE, site).lat, nedToLla(ix.fromN, ix.fromE, site).lon],
                     [ill.lat, ill.lon],
@@ -518,24 +558,24 @@ function bootMap(el) {
                     fillColor: TAC.red,
                     fillOpacity: 1,
                 }).addTo(next);
-                if (ix.phase === "kill") {
-                    L.circle([tll.lat, tll.lon], {
-                        radius: 180,
-                        color: TAC.red,
-                        weight: 3,
-                        fillColor: TAC.red,
-                        fillOpacity: 0.25,
-                    }).addTo(next);
-                    L.marker([tll.lat, tll.lon], {
-                        icon: L.divIcon({
-                            className: "cop-marker",
-                            html: `<div style="color:${TAC.red};font:800 13px Inter,sans-serif;text-shadow:0 0 6px #000;white-space:nowrap">✖ KILL · T${ix.track_id}</div>`,
-                            iconSize: [140, 18],
-                            iconAnchor: [70, 22],
-                        }),
-                        interactive: false,
-                    }).addTo(next);
-                }
+            }
+            if (ix.phase === "kill") {
+                L.circle([tll.lat, tll.lon], {
+                    radius: 180,
+                    color: TAC.red,
+                    weight: 3,
+                    fillColor: TAC.red,
+                    fillOpacity: 0.25,
+                }).addTo(next);
+                L.marker([tll.lat, tll.lon], {
+                    icon: L.divIcon({
+                        className: "cop-marker",
+                        html: `<div style="color:${TAC.red};font:800 13px Inter,sans-serif;text-shadow:0 0 6px #000;white-space:nowrap">✖ KILL · T${ix.track_id}</div>`,
+                        iconSize: [140, 18],
+                        iconAnchor: [70, 22],
+                    }),
+                    interactive: false,
+                }).addTo(next);
             }
         },
     };
@@ -681,12 +721,32 @@ function renderMission(st, live) {
             canEl.textContent = can;
         }
     }
+    const gncEl = document.getElementById("gnc-source");
+    if (gncEl) {
+        gncEl.textContent = st.intercept?.guidance || (ix.phase === "handover" || ix.phase === "kill" ? "seeker-los" : ix.phase === "midcourse" ? "radar-pn" : "—");
+    }
+    const ixEl = document.getElementById("ix-phase");
+    if (ixEl) {
+        ixEl.textContent = ix.phase;
+    }
     if (ix.phase === "kill") {
         $("mission-state").textContent = "Kill";
         $("mission-state").className = "hot";
         $("mission-title").textContent = "Intercept";
-        $("mode").textContent = "INTERCEPT";
+        $("mode").textContent = "KILL";
         $("mode").className = "mode engage_window";
+    }
+    else if (ix.phase === "handover") {
+        $("mission-state").textContent = "Seeker LOS";
+        $("mission-state").className = "hot";
+        $("mission-title").textContent = "Handover";
+        $("mode").textContent = st.air_mode || "TERMINAL";
+        $("mode").className = "mode terminal";
+    }
+    else if (ix.phase === "midcourse") {
+        $("mission-state").textContent = "Radar PN";
+        $("mission-state").className = "hot";
+        $("mission-title").textContent = "Midcourse";
     }
     else if (ix.phase === "closing") {
         $("mission-state").textContent = ix.sil ? "SIL intercept" : "Closing";
@@ -709,7 +769,13 @@ function renderMission(st, live) {
     if (ib) {
         ib.style.display = ix.phase === "idle" ? "none" : "block";
         ib.textContent =
-            ix.phase === "kill" ? `KILL · T${ix.track_id} · NET/INERT` : `INTERCEPT · T${ix.track_id}`;
+            ix.phase === "kill"
+                ? `KILL · T${ix.track_id} · NET/INERT`
+                : ix.phase === "handover"
+                    ? `HANDOVER · SEEKER LOS · T${ix.track_id}`
+                    : ix.phase === "midcourse"
+                        ? `MIDCOURSE · RADAR PN · T${ix.track_id}`
+                        : `INTERCEPT · T${ix.track_id}`;
     }
     const pipEl = document.getElementById("pip-hud");
     const pip = st.intercept_point;
@@ -869,16 +935,22 @@ function bind() {
         const st = lastLive ?? mockStatus(0);
         const tgt = st.tracks.find((t) => t.track_id === selectedTrack);
         const own = st.ownship;
-        localIntercept = {
-            phase: "closing",
-            track_id: selectedTrack,
-            t0: performance.now(),
-            fromN: own?.n ?? 2,
-            fromE: own?.e ?? -8,
-            toN: tgt?.n ?? 40,
-            toE: tgt?.e ?? 0,
-            sil: !st.seeker_locked,
-        };
+        const livePhase = st.intercept?.phase;
+        if (livePhase === "midcourse" || livePhase === "handover" || livePhase === "kill") {
+            localIntercept = { phase: "idle", track_id: 0, t0: 0, fromN: 0, fromE: 0, toN: 0, toE: 0, sil: false };
+        }
+        else {
+            localIntercept = {
+                phase: "closing",
+                track_id: selectedTrack,
+                t0: performance.now(),
+                fromN: own?.n ?? 2,
+                fromE: own?.e ?? -8,
+                toN: tgt?.n ?? 40,
+                toE: tgt?.e ?? 0,
+                sil: !st.seeker_locked,
+            };
+        }
         map.setView((st.site ?? DEFAULT_SITE).lat, (st.site ?? DEFAULT_SITE).lon, 13);
         void post("/api/fire", { track_id: selectedTrack, note: "HITL fire net/inert" });
     });

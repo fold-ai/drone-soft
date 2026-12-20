@@ -8,6 +8,7 @@
 #include "cuas_core/point_mass.hpp"
 #include "cuas_core/seeker_interface.hpp"
 
+#include <algorithm>
 #include <gtest/gtest.h>
 
 using namespace cuas;
@@ -106,11 +107,12 @@ struct Sil {
     in.seeker_quality = sm.quality;
     in.geofence_ok = fence.contains(own.state.p);
     in.intercept_in_fence = fused.valid ? fence.contains(fused.state.p) : true;
-    in.predicted_miss_inside_envelope = fused.valid && fused.predicted_miss_m < gcfg.r_eff_m;
+    in.predicted_miss_inside_envelope =
+        fused.valid && (fused.predicted_miss_m < gcfg.r_eff_m || fused.range_m <= gcfg.r_eff_m);
     in.range_m = fused.range_m;
     HandoverGates gates;
     gates.r_seeker_lock_m = mcfg.r_seeker_m;
-    gates.r_seeker_min_m = 1.0;  // SIL mock lock envelope is the mode config range
+    gates.r_seeker_min_m = mcfg.r_seeker_min_m;
     in.capture_ok = pn_capture_ok(own, fused, gates);
     in.class_uas = sm.classification != Classification::Bird &&
                    sm.classification != Classification::Person;
@@ -242,6 +244,75 @@ TEST(SilScenarios, TenKmUplinkLatencyStaysMidcourse) {
   ASSERT_TRUE(fused.valid);
   EXPECT_GT(fused.range_m, 9000.0);
   EXPECT_EQ(fused.source, FusedSource::Uplink);
+}
+
+TEST(SilScenarios, RadarMidcourseThenSeekerImpactNypdSpeeds) {
+  Sil s;
+  s.mcfg.r_seeker_m = 400.0;
+  s.mcfg.r_seeker_lock_m = 400.0;
+  s.mcfg.r_seeker_min_m = 25.0;
+  s.mcfg.r_engage_m = 25.0;
+  s.mcfg.r_eff_m = 8.0;
+  s.mcfg.min_seeker_quality = 0.5;
+  s.mm = ModeMachine(s.mcfg);
+  s.gcfg.v_min_mps = kInterceptorVMinMps;
+  s.gcfg.v_max_mps = kInterceptorVMaxMps;
+  s.gcfg.r_eff_m = 8.0;
+  s.gcfg.r_engage_m = 25.0;
+  s.gcfg.r_seeker_m = 400.0;
+  GeofenceConfig fc;
+  fc.radius_h_m = 2000.0;
+  fc.z_down_min = -400.0;
+  s.fence = Geofence(fc);
+  MockEoIrConfig sc;
+  sc.lock_range_m = 400.0;
+  sc.min_range_m = 0.5;
+  sc.gimbal_slaved = true;
+  s.seeker = MockEoIrSeeker(sc);
+  s.own_dyn.state.p = {0.0, 0.0, -80.0};
+  s.own_dyn.state.v = {kInterceptorCruiseMps, 0.0, 0.0};
+  s.tgt_dyn.state.p = {1600.0, 12.0, -80.0};
+  s.tgt_dyn.state.v = {-kmh_to_mps(200.0), 0.0, 0.0};
+  s.seeker_enable = true;
+  s.designate();
+  s.tick(0.0, 0.02);
+  s.armed = true;
+
+  bool saw_midcourse = false;
+  bool saw_handover = false;
+  bool fire_ok = false;
+  double min_range = 1e9;
+  Mode last = Mode::Idle;
+  const char* last_gnc = "none";
+  for (int i = 1; i < 1500; ++i) {
+    const auto o = s.tick(0.02 * i, 0.02);
+    last = o.mode;
+    last_gnc = guidance_source_name(o.mode);
+    const double r = (s.tgt_dyn.state.p - s.own_dyn.state.p).norm();
+    min_range = std::min(min_range, r);
+    if (radar_midcourse(o.mode)) {
+      saw_midcourse = true;
+      EXPECT_STREQ(guidance_source_name(o.mode), "radar-pn");
+    }
+    if (o.mode == Mode::Terminal) {
+      saw_handover = true;
+      EXPECT_STREQ(guidance_source_name(o.mode), "seeker-los");
+    }
+    if (o.fire_ok) {
+      fire_ok = true;
+      EXPECT_EQ(o.mode, Mode::EngageWindow);
+      EXPECT_STREQ(intercept_phase_name(o.mode, false), "kill");
+      break;
+    }
+  }
+  EXPECT_TRUE(saw_midcourse) << "last=" << mode_name(last) << " gnc=" << last_gnc
+                             << " min_r=" << min_range;
+  EXPECT_TRUE(saw_handover) << "last=" << mode_name(last) << " min_r=" << min_range;
+  EXPECT_TRUE(fire_ok) << "last=" << mode_name(last) << " reason=" << s.last_reason
+                       << " min_r=" << min_range;
+  EXPECT_LT(min_range, 25.0);
+  EXPECT_LE(s.own_dyn.state.v.norm(), kInterceptorVMaxMps + 2.0);
+  EXPECT_GE(s.own_dyn.state.v.norm(), kInterceptorVMinMps - 15.0);
 }
 
 TEST(SilScenarios, OperatorAbort) {

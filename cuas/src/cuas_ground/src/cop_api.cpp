@@ -318,6 +318,12 @@ std::string encode_cop_json(const GroundStation& st, const CopLive& live) {
      << ",\"ve\":" << live.own_ve << ",\"vd\":" << live.own_vd << ",\"yaw\":" << live.own_yaw << "}";
   uint64_t pip_id = 0;
   const auto lead = cop_lead_intercept(st, live, &pip_id);
+  const auto mode = static_cast<cuas::Mode>(live.air_mode);
+  const char* phase = cuas::intercept_phase_name(mode, snap.kill_latched);
+  const char* gnc = cuas::guidance_source_name(mode);
+  js << ",\"intercept\":{\"phase\":\"" << phase << "\",\"track_id\":" << snap.designated_track_id
+     << ",\"sil\":" << ((!live.seeker_locked && snap.kill_latched) ? "true" : "false")
+     << ",\"guidance\":\"" << gnc << "\",\"reason\":\"" << json_escape(live.air_mode_name) << "\"}";
   js << ",\"intercept_point\":{\"feasible\":" << (lead.feasible ? "true" : "false")
      << ",\"n\":" << lead.intercept_ned.x() << ",\"e\":" << lead.intercept_ned.y()
      << ",\"d\":" << lead.intercept_ned.z() << ",\"t_go_s\":" << lead.t_go_s
