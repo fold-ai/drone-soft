@@ -155,3 +155,15 @@ TEST(CreateDetector, ExplicitTensorRtWithoutEngineIsNull) {
   // Fail-closed: do not silently swap in blob (or Ultralytics) when the operator asked for TRT.
   EXPECT_EQ(create_detector("yolox_tensorrt", "/no/such/yolox.engine"), nullptr);
 }
+
+TEST(CreateDetector, ExplicitOrtWithoutOnnxIsNull) {
+  // x86 SIL: TensorRT is a stub. Explicit yolox_ort must not fall back to blob or Ultralytics.
+  EXPECT_EQ(create_detector("yolox_ort", ""), nullptr);
+  EXPECT_EQ(create_detector("yolox_ort", "/no/such/yolox.onnx"), nullptr);
+  EXPECT_EQ(create_detector("onnxruntime", "yolov8n.onnx"), nullptr);
+}
+
+TEST(OrtFactory, MissingOnnxReturnsNull) {
+  EXPECT_EQ(make_ort_detector("", {}), nullptr);
+  EXPECT_EQ(make_ort_detector("/no/such/yolox.onnx", {}), nullptr);
+}

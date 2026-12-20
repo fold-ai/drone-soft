@@ -60,6 +60,8 @@ struct SyntheticActors {
   double bird_wingspan_m = 0.90;
   double bird_az_offset_rad = 0.42;
   double bird_el_offset_rad = 0.10;
+  /// Tube FOV: hatch closed / not airborne. Render dark walls, no sky target.
+  bool tube_occluded = false;
 };
 
 /// Clamp Group 1–2 SIL drone size. Vision e2e locks this class, not a bird.

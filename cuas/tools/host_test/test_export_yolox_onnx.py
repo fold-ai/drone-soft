@@ -49,6 +49,7 @@ def test_source_never_imports_ultralytics() -> None:
     for needle in ("import ultralytics", "from ultralytics"):
         assert needle not in text, needle
     assert "yolov8n.pt" in text  # mentioned only as a refuse
+    assert "dynamo=False" in text  # Megvii tracing exporter, not onnxscript
     builder = BUILDER.read_text(encoding="utf-8")
     assert "import ultralytics" not in builder
     assert "from ultralytics" not in builder
