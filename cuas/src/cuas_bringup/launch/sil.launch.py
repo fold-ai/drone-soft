@@ -172,7 +172,9 @@ def generate_launch_description() -> LaunchDescription:
                         "ingest_mode": ingest_mode,
                         "inject_bird": ParameterValue(inject_bird, value_type=bool),
                         "uas_sigma_m": ParameterValue(uas_sigma_m, value_type=float),
-                        "sil_asterix_cat": LaunchConfiguration("sil_asterix_cat"),
+                        "sil_asterix_cat": ParameterValue(
+                            LaunchConfiguration("sil_asterix_cat"), value_type=str
+                        ),
                         "radar_source": ingest_mode,
                         "radar_udp_port": 45210,
                         "http_port": ParameterValue(LaunchConfiguration("http_port"), value_type=int),

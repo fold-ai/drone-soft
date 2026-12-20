@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sys
 import time
 import unittest
+import urllib.request
 from pathlib import Path
 
 import launch
@@ -26,6 +28,7 @@ if str(_BRINGUP) not in sys.path:
 
 MCAP_DIR = "/tmp/cuas-e2e-mcap-test"
 MCAP_CASE = "e2e"
+HTTP_PORT = 8092
 
 # Match C++ nodes: TrackUpdate / SeekerMeasurement are BEST_EFFORT.
 _QOS_BE = QoSProfile(
@@ -53,6 +56,7 @@ def generate_test_description():
             launch.actions.IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(e2e),
                 launch_arguments={
+                    "http_port": str(HTTP_PORT),
                     "mcap_dir": MCAP_DIR,
                     "mcap_case": MCAP_CASE,
                     "record_mcap": "true",
@@ -139,6 +143,22 @@ class TestE2eSil(unittest.TestCase):
             "expected TERMINAL recapture after FOV restore",
         )
         self.assertFalse(any(s.locked and s.classification == CLASS_BIRD for s in seeker))
+
+        # Hold the COP HTTP server up so record_cop_mcap can seal snapshots
+        # (http_port 0 never writes track tables on a sub-second e2e).
+        def _cop_ready():
+            try:
+                with urllib.request.urlopen(
+                    f"http://127.0.0.1:{HTTP_PORT}/api/status", timeout=0.5
+                ) as resp:
+                    cop = json.loads(resp.read().decode())
+            except (OSError, ValueError):
+                return False
+            classes = {t.get("class") for t in cop.get("tracks", [])}
+            return cop.get("track_id") == 42 and "drone" in classes and "bird" in classes
+
+        self.assertTrue(_spin_until(node, 4.0, _cop_ready), "expected COP HTTP snapshot for MCAP")
+        time.sleep(0.35)
 
         node.destroy_node()
         rclpy.shutdown()
