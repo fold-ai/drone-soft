@@ -9,6 +9,7 @@
 #include "cuas_core/mode_machine.hpp"
 #include "cuas_onboard/conversions.hpp"
 
+#include "cuas_msgs/msg/canister_status.hpp"
 #include "cuas_msgs/msg/effector_command.hpp"
 #include "cuas_msgs/msg/fused_track.hpp"
 #include "cuas_msgs/msg/mission_mode.hpp"
@@ -37,6 +38,7 @@ class OnboardNode : public rclcpp::Node {
   void on_ownship(const cuas_msgs::msg::OwnshipState::SharedPtr msg);
   void on_inhibits(const cuas_msgs::msg::SafetyInhibits::SharedPtr msg);
   void on_operator(const cuas_msgs::msg::OperatorCommand::SharedPtr msg);
+  void on_canister(const cuas_msgs::msg::CanisterStatus::SharedPtr msg);
   void on_arm(const std::shared_ptr<cuas_msgs::srv::RequestArmTakeoff::Request> req,
               std::shared_ptr<cuas_msgs::srv::RequestArmTakeoff::Response> res);
   void tick();
@@ -61,6 +63,8 @@ class OnboardNode : public rclcpp::Node {
   bool operator_fire_ = false;
   bool inhibit_people_ = false;
   bool inhibit_ground_ = false;
+  bool require_canister_launch_ = false;
+  bool canister_airborne_ = true;
 
   rclcpp::Subscription<cuas_msgs::msg::TargetDesignation>::SharedPtr sub_des_;
   rclcpp::Subscription<cuas_msgs::msg::TrackUpdate>::SharedPtr sub_trk_;
@@ -68,6 +72,7 @@ class OnboardNode : public rclcpp::Node {
   rclcpp::Subscription<cuas_msgs::msg::OwnshipState>::SharedPtr sub_own_;
   rclcpp::Subscription<cuas_msgs::msg::SafetyInhibits>::SharedPtr sub_inh_;
   rclcpp::Subscription<cuas_msgs::msg::OperatorCommand>::SharedPtr sub_op_;
+  rclcpp::Subscription<cuas_msgs::msg::CanisterStatus>::SharedPtr sub_can_;
   rclcpp::Publisher<cuas_msgs::msg::FusedTrack>::SharedPtr pub_fused_;
   rclcpp::Publisher<cuas_msgs::msg::MissionMode>::SharedPtr pub_mode_;
   rclcpp::Publisher<cuas_msgs::msg::OffboardSetpoint>::SharedPtr pub_sp_;

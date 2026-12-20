@@ -183,6 +183,24 @@ TEST(ModeMachine, LostLockGoesCoastSeekerThenReacquire) {
   EXPECT_EQ(o.mode, Mode::Terminal);
 }
 
+TEST(ModeMachine, WaitsForCanisterThenMidcourse) {
+  ModeMachine mm;
+  auto in = base(0);
+  mm.step(in);
+  in.arm_takeoff_granted = true;
+  in.uplink_fresh = true;
+  in.canister_required = true;
+  in.canister_airborne = false;
+  auto o = mm.step(in);
+  EXPECT_EQ(o.mode, Mode::Designated);
+  EXPECT_TRUE(o.reason.find("canister") != std::string::npos);
+  EXPECT_FALSE(o.allow_offboard);
+  in.canister_airborne = true;
+  o = mm.step(in);
+  EXPECT_EQ(o.mode, Mode::Midcourse);
+  EXPECT_TRUE(o.allow_offboard);
+}
+
 TEST(ModeMachine, SeekerLostInEngageGoesCoastSeeker) {
   ModeConfig cfg;
   cfg.r_seeker_min_m = 1.0;

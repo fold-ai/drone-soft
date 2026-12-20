@@ -2,6 +2,7 @@
 
 #include "cuas_core/point_mass.hpp"
 
+#include "cuas_msgs/msg/canister_status.hpp"
 #include "cuas_msgs/msg/offboard_setpoint.hpp"
 #include "cuas_msgs/msg/ownship_state.hpp"
 
@@ -20,6 +21,7 @@ class OffboardSink : public rclcpp::Node {
 
  private:
   void on_setpoint(const cuas_msgs::msg::OffboardSetpoint::SharedPtr msg);
+  void on_canister(const cuas_msgs::msg::CanisterStatus::SharedPtr msg);
   void tick();
 
   cuas::PointMass3Dof dyn_;
@@ -32,8 +34,12 @@ class OffboardSink : public rclcpp::Node {
   double a_max_ = 25.0;
   double tau_ = 0.4;
   double dt_ = 0.02;
+  bool canister_enabled_{false};
+  uint8_t canister_phase_{0};
+  double eject_vd_mps_{-18.0};
 
   rclcpp::Subscription<cuas_msgs::msg::OffboardSetpoint>::SharedPtr sub_;
+  rclcpp::Subscription<cuas_msgs::msg::CanisterStatus>::SharedPtr sub_can_;
   rclcpp::Publisher<cuas_msgs::msg::OwnshipState>::SharedPtr pub_;
   rclcpp::TimerBase::SharedPtr timer_;
 };

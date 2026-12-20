@@ -10,6 +10,7 @@ bool inhibit_people
 bool inhibit_ground
 bool site_clear
 bool deadman_ok
+bool arm_requested
 uint8 operator_class         # class of designated / selected track
 string radar_source          # synthetic | udp | sil_radar
 uint8 radar_track_count

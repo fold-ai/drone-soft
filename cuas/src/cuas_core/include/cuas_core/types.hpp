@@ -221,6 +221,9 @@ struct ModeInput {
   bool class_bird = false;
   bool class_person = false;
   bool seeker_ambiguous = false;
+  /// Tube/canister SIL: stay DESIGNATED (no offboard) until airborne.
+  bool canister_required = false;
+  bool canister_airborne = true;
 };
 
 struct ModeOutput {

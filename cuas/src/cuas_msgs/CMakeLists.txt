@@ -26,6 +26,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/RadarTrack.msg"
   "msg/RadarTrackArray.msg"
   "msg/GroundStationStatus.msg"
+  "msg/CanisterStatus.msg"
   "srv/DesignateTarget.srv"
   "srv/RequestArmTakeoff.srv"
   "srv/AbortEngage.srv"

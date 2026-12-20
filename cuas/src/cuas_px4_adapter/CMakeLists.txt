@@ -16,7 +16,7 @@ find_package(rclcpp REQUIRED)
 find_package(cuas_msgs REQUIRED)
 find_package(cuas_core REQUIRED)
 
-add_library(cuas_px4_adapter_lib src/offboard_sink.cpp)
+add_library(cuas_px4_adapter_lib src/offboard_sink.cpp src/canister_node.cpp)
 target_include_directories(cuas_px4_adapter_lib PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>
@@ -27,7 +27,10 @@ target_link_libraries(cuas_px4_adapter_lib cuas_core::cuas_core)
 add_executable(px4_offboard_sink src/offboard_sink_main.cpp)
 target_link_libraries(px4_offboard_sink cuas_px4_adapter_lib)
 
-install(TARGETS cuas_px4_adapter_lib px4_offboard_sink
+add_executable(canister_node src/canister_main.cpp)
+target_link_libraries(canister_node cuas_px4_adapter_lib)
+
+install(TARGETS cuas_px4_adapter_lib px4_offboard_sink canister_node
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION lib/${PROJECT_NAME}

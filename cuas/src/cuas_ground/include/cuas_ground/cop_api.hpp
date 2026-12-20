@@ -35,6 +35,13 @@ struct CopLive {
   double site_lon = -74.6872;
   double site_ring_m = 2000.0;
   std::string site_name{"SITE-1"};
+  uint8_t canister_phase = 0;
+  std::string canister_phase_name{"STOWED"};
+  bool canister_gps_ok = false;
+  bool canister_att_ok = false;
+  bool canister_hatch_open = false;
+  bool canister_airborne = false;
+  std::string canister_reason;
 };
 
 struct FireDecision {

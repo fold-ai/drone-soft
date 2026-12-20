@@ -37,6 +37,7 @@ OnboardNode::OnboardNode(const rclcpp::NodeOptions& options)
   declare_parameter("recapture_k_slew_mps2", 12.0);
   declare_parameter("recapture_a_max_mps2", 12.0);
   declare_parameter("t_seeker_coast_s", 0.40);
+  declare_parameter("require_canister_launch", false);
 
   mode_cfg_.uplink_stale_s = get_parameter("uplink_stale_s").as_double();
   mode_cfg_.t_coast_s = get_parameter("t_coast_s").as_double();
@@ -71,6 +72,8 @@ OnboardNode::OnboardNode(const rclcpp::NodeOptions& options)
   recap_cfg_.k_slew_mps2 = get_parameter("recapture_k_slew_mps2").as_double();
   recap_cfg_.a_slew_max_mps2 = get_parameter("recapture_a_max_mps2").as_double();
   recap_cfg_.t_seeker_coast_s = get_parameter("t_seeker_coast_s").as_double();
+  require_canister_launch_ = get_parameter("require_canister_launch").as_bool();
+  canister_airborne_ = !require_canister_launch_;
 
   cuas::GeofenceConfig fc;
   fc.radius_h_m = get_parameter("geofence_radius_m").as_double();
@@ -95,6 +98,12 @@ OnboardNode::OnboardNode(const rclcpp::NodeOptions& options)
   sub_op_ = create_subscription<cuas_msgs::msg::OperatorCommand>(
       "/cuas/ground/operator_command", qos_rel,
       std::bind(&OnboardNode::on_operator, this, std::placeholders::_1));
+  if (require_canister_launch_) {
+    const auto qos_can = rclcpp::QoS(rclcpp::KeepLast(1)).reliable().transient_local();
+    sub_can_ = create_subscription<cuas_msgs::msg::CanisterStatus>(
+        "/cuas/canister/status", qos_can,
+        std::bind(&OnboardNode::on_canister, this, std::placeholders::_1));
+  }
 
   pub_fused_ = create_publisher<cuas_msgs::msg::FusedTrack>("/cuas/onboard/fused_track", qos);
   pub_mode_ = create_publisher<cuas_msgs::msg::MissionMode>("/cuas/onboard/mission_mode", qos_rel);
@@ -137,6 +146,10 @@ void OnboardNode::on_seeker(const cuas_msgs::msg::SeekerMeasurement::SharedPtr m
 
 void OnboardNode::on_ownship(const cuas_msgs::msg::OwnshipState::SharedPtr msg) {
   ownship_ = from_msg(*msg);
+}
+
+void OnboardNode::on_canister(const cuas_msgs::msg::CanisterStatus::SharedPtr msg) {
+  canister_airborne_ = msg->airborne;
 }
 
 void OnboardNode::on_inhibits(const cuas_msgs::msg::SafetyInhibits::SharedPtr msg) {
@@ -199,6 +212,8 @@ void OnboardNode::tick() {
   in.class_bird = seeker_.classification == cuas::Classification::Bird;
   in.class_uas = !in.class_person && !in.class_bird;
   in.seeker_ambiguous = seeker_.ambiguous;
+  in.canister_required = require_canister_launch_;
+  in.canister_airborne = canister_airborne_;
   in.inhibit_people = inhibit_people_ || in.class_person;
   in.inhibit_ground = inhibit_ground_;
   in.operator_abort = operator_abort_;

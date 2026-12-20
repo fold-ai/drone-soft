@@ -263,6 +263,13 @@ std::string encode_cop_json(const GroundStation& st, const CopLive& live) {
      << ",\"seeker_az_rad\":" << live.seeker_az_rad << ",\"seeker_el_rad\":" << live.seeker_el_rad
      << ",\"abort_note\":\"" << json_escape(snap.abort_note) << "\""
      << ",\"legal_banner\":\"NET/INERT — no EMP/HPM\""
+     << ",\"canister\":{\"phase\":\"" << json_escape(live.canister_phase_name)
+     << "\",\"phase_id\":" << static_cast<int>(live.canister_phase)
+     << ",\"gps_ok\":" << (live.canister_gps_ok ? "true" : "false")
+     << ",\"att_ok\":" << (live.canister_att_ok ? "true" : "false")
+     << ",\"hatch_open\":" << (live.canister_hatch_open ? "true" : "false")
+     << ",\"airborne\":" << (live.canister_airborne ? "true" : "false")
+     << ",\"reason\":\"" << json_escape(live.canister_reason) << "\"}"
      << ",\"fire_ok\":" << (live.fire_ok && fire.accepted ? "true" : "false")
      << ",\"fire_blocked\":" << (fire.accepted ? "false" : "true")
      << ",\"effector_arm\":" << (live.effector_arm ? "true" : "false")

@@ -189,6 +189,9 @@ GroundNode::GroundNode(const rclcpp::NodeOptions& options) : rclcpp::Node("groun
       std::bind(&GroundNode::on_seeker, this, std::placeholders::_1));
   sub_own_ = create_subscription<cuas_msgs::msg::OwnshipState>(
       "/cuas/px4/ownship", qos, std::bind(&GroundNode::on_ownship, this, std::placeholders::_1));
+  const auto qos_can = rclcpp::QoS(1).reliable().transient_local();
+  sub_can_ = create_subscription<cuas_msgs::msg::CanisterStatus>(
+      "/cuas/canister/status", qos_can, std::bind(&GroundNode::on_canister, this, std::placeholders::_1));
 
   http_port_ = static_cast<uint16_t>(get_parameter("http_port").as_int());
   http_bind_ = get_parameter("http_bind").as_string();
@@ -250,6 +253,16 @@ void GroundNode::on_ownship(const cuas_msgs::msg::OwnshipState::SharedPtr msg) {
   own_ve_ = msg->state.velocity[1];
   own_vd_ = msg->state.velocity[2];
   own_yaw_ = msg->yaw;
+}
+
+void GroundNode::on_canister(const cuas_msgs::msg::CanisterStatus::SharedPtr msg) {
+  canister_phase_ = msg->phase;
+  canister_phase_name_ = msg->phase_name;
+  canister_gps_ok_ = msg->gps_ok;
+  canister_att_ok_ = msg->att_ok;
+  canister_hatch_open_ = msg->hatch_open;
+  canister_airborne_ = msg->airborne;
+  canister_reason_ = msg->reason;
 }
 
 void GroundNode::on_seeker(const cuas_msgs::msg::SeekerMeasurement::SharedPtr msg) {
@@ -353,7 +366,7 @@ void GroundNode::maybe_auto() {
       }
       const bool waiting_for_flight =
           air_mode_ <= static_cast<uint8_t>(cuas::Mode::Designated);
-      if (auto_arm_ && waiting_for_flight &&
+      if (auto_arm_ && !arm_sent_ && waiting_for_flight &&
           cli_arm_->wait_for_service(std::chrono::milliseconds(0))) {
         auto arm = std::make_shared<cuas_msgs::srv::RequestArmTakeoff::Request>();
         arm->track_id = des->track_id;
@@ -429,6 +442,7 @@ void GroundNode::publish_hitl_outputs() {
   st.inhibit_ground = snap.inhibit_ground;
   st.site_clear = snap.site_clear;
   st.deadman_ok = snap.deadman_ok;
+  st.arm_requested = snap.arm_requested;
   st.operator_class = static_cast<uint8_t>(snap.operator_class);
   st.radar_source = snap.radar_source;
   st.radar_track_count = snap.radar_track_count;
@@ -533,6 +547,13 @@ CopLive GroundNode::cop_live() const {
   L.site_lon = site_lon_;
   L.site_ring_m = site_ring_m_;
   L.site_name = site_name_;
+  L.canister_phase = canister_phase_;
+  L.canister_phase_name = canister_phase_name_;
+  L.canister_gps_ok = canister_gps_ok_;
+  L.canister_att_ok = canister_att_ok_;
+  L.canister_hatch_open = canister_hatch_open_;
+  L.canister_airborne = canister_airborne_;
+  L.canister_reason = canister_reason_;
   return L;
 }
 

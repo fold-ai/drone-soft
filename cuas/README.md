@@ -45,6 +45,7 @@ ros2 launch cuas_bringup sil.launch.py use_radio_bridge:=true   # DDS on LAN, pa
 ros2 launch cuas_bringup sil.launch.py ingest_mode:=sil_radar uas_sigma_m:=2.0 inject_bird:=true
 ros2 launch cuas_bringup ground.launch.py                       # HITL station + radio TX (no auto-designate)
 ros2 launch cuas_bringup e2e.launch.py                         # designate → uplink → midcourse → 1–3 m drone lock (not bird) → FOV recapture
+ros2 launch cuas_bringup container.launch.py                   # canister stow → hatch/eject → MIDCOURSE uplink → UAS lock (bird reject) → FOV coast
 ros2 launch cuas_bringup gz_l1.launch.py                        # X500 camera mule; not 10 km airframe
 ros2 launch cuas_bringup sil.launch.py use_operator_panel:=true auto_designate:=false auto_arm:=false
 # HTML panel: http://127.0.0.1:8088/   Foxglove: share/cuas_bringup/operator/foxglove_layout.json
@@ -81,6 +82,7 @@ MCAP: `src/cuas_bringup/config/mcap_evidence.yaml` (native chunk Zstd). Record `
 | ASTERIX CAT 048/062 / JSON plots → TrackUpdate | `cuas_ground` `RadarIngest` |
 | SIL 1–3 m UAS vs bird tracks | `cuas_ground` `SilRadar` |
 | Ground→air e2e (1–3 m drone, not bird, FOV recapture) | `cuas_vision` `E2eSil`, `cuas_bringup` `test_e2e.py` / `e2e.launch.py` |
+| Container/canister launch (stow → hatch → eject → uplink) | `cuas_core` `Canister`, `cuas_bringup` `test_container.py` / `container.launch.py` |
 | Designate-before-launch; bird/person filter | `cuas_ground` `DesignationGate` |
 | HITL abort / dead-man | `cuas_ground` `Abort` |
 | Synthetic handover / loss-of-lock | `cuas_vision` `VisionPipeline` |

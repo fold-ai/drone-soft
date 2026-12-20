@@ -24,7 +24,8 @@ ModeOutput ModeMachine::step(const ModeInput& in) {
   auto fill = [&](const char* reason) {
     o.mode = mode_;
     o.reason = reason;
-    o.allow_offboard = armed_ && mode_ != Mode::Idle;
+    o.allow_offboard = armed_ && mode_ != Mode::Idle &&
+                       (!in.canister_required || in.canister_airborne);
     o.rtb = (mode_ == Mode::Abort || mode_ == Mode::Rtb);
     o.abort_effector = o.rtb;
     const bool coasting = mode_ == Mode::CoastUplink || mode_ == Mode::CoastSeeker ||
@@ -84,6 +85,9 @@ ModeOutput ModeMachine::step(const ModeInput& in) {
       }
       if (in.arm_takeoff_granted) {
         armed_ = true;
+        if (in.canister_required && !in.canister_airborne) {
+          return fill("armed; waiting canister launch");
+        }
         if (in.uplink_fresh) {
           mode_ = Mode::Midcourse;
           return fill("armed; mid-course on uplink");

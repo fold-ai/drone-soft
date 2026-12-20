@@ -28,6 +28,7 @@ add_library(cuas_core
   src/handover_gates.cpp
   src/fov_recapture.cpp
   src/bird_uas_discrim.cpp
+  src/canister.cpp
 )
 target_include_directories(cuas_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -70,6 +71,8 @@ if(BUILD_TESTING)
   target_link_libraries(test_lock_proof cuas_core)
   ament_add_gtest(test_bird_uas_discrim test/test_bird_uas_discrim.cpp)
   target_link_libraries(test_bird_uas_discrim cuas_core)
+  ament_add_gtest(test_canister test/test_canister.cpp)
+  target_link_libraries(test_canister cuas_core)
 endif()
 
 ament_package()

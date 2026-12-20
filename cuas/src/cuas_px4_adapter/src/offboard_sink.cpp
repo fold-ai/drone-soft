@@ -16,10 +16,14 @@ OffboardSink::OffboardSink(const rclcpp::NodeOptions& options)
   declare_parameter("start_n", 0.0);
   declare_parameter("start_e", 0.0);
   declare_parameter("start_d", -5.0);
+  declare_parameter("canister_enabled", false);
+  declare_parameter("eject_vd_mps", -18.0);
 
   v_max_ = get_parameter("v_max_mps").as_double();
   a_max_ = get_parameter("a_max_mps2").as_double();
   tau_ = get_parameter("tau_v_s").as_double();
+  canister_enabled_ = get_parameter("canister_enabled").as_bool();
+  eject_vd_mps_ = get_parameter("eject_vd_mps").as_double();
   dyn_.state.p = {get_parameter("start_n").as_double(), get_parameter("start_e").as_double(),
                   get_parameter("start_d").as_double()};
 
@@ -27,11 +31,24 @@ OffboardSink::OffboardSink(const rclcpp::NodeOptions& options)
   sub_ = create_subscription<cuas_msgs::msg::OffboardSetpoint>(
       "/cuas/onboard/offboard_setpoint", qos,
       std::bind(&OffboardSink::on_setpoint, this, std::placeholders::_1));
+  if (canister_enabled_) {
+    const auto qos_latch = rclcpp::QoS(1).reliable().transient_local();
+    sub_can_ = create_subscription<cuas_msgs::msg::CanisterStatus>(
+        "/cuas/canister/status", qos_latch,
+        std::bind(&OffboardSink::on_canister, this, std::placeholders::_1));
+  }
   pub_ = create_publisher<cuas_msgs::msg::OwnshipState>("/cuas/px4/ownship", qos);
 
   const double rate = std::max(20.0, get_parameter("rate_hz").as_double());
   dt_ = 1.0 / rate;
   timer_ = create_wall_timer(std::chrono::duration<double>(dt_), std::bind(&OffboardSink::tick, this));
+}
+
+void OffboardSink::on_canister(const cuas_msgs::msg::CanisterStatus::SharedPtr msg) {
+  canister_phase_ = msg->phase;
+  if (msg->eject_vd_mps != 0.f) {
+    eject_vd_mps_ = msg->eject_vd_mps;
+  }
 }
 
 void OffboardSink::on_setpoint(const cuas_msgs::msg::OffboardSetpoint::SharedPtr msg) {
@@ -52,7 +69,17 @@ void OffboardSink::on_setpoint(const cuas_msgs::msg::OffboardSetpoint::SharedPtr
 }
 
 void OffboardSink::tick() {
-  if (have_cmd_) {
+  const bool stowed = canister_enabled_ && canister_phase_ < 4;  // before EJECT
+  const bool ejecting = canister_enabled_ && canister_phase_ == 4;
+  const bool airborne = !canister_enabled_ || canister_phase_ >= 5;
+  if (stowed) {
+    dyn_.state.v = {0.0, 0.0, 0.0};
+    dyn_.state.a = {0.0, 0.0, 0.0};
+    have_cmd_ = false;
+  } else if (ejecting) {
+    const cuas::Vec3 v_eject{0.0, 0.0, eject_vd_mps_};
+    dyn_.step(dt_, v_eject, cuas::Vec3::Zero(), tau_, v_max_, a_max_, yaw_cmd_);
+  } else if (airborne && have_cmd_) {
     if (accel_only_) {
       cuas::Vec3 v_des = dyn_.state.v + a_ff_ * dt_;
       dyn_.step(dt_, v_des, a_ff_, tau_, v_max_, a_max_, yaw_cmd_);
@@ -69,7 +96,7 @@ void OffboardSink::tick() {
   o.state.acceleration_valid = dyn_.state.accel_valid;
   o.yaw = dyn_.yaw;
   o.q = {std::cos(0.5 * dyn_.yaw), 0.0, 0.0, std::sin(0.5 * dyn_.yaw)};
-  o.offboard_active = have_cmd_;
+  o.offboard_active = airborne && have_cmd_;
   o.frame = 0;
   pub_->publish(o);
 }

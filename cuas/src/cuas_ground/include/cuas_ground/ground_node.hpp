@@ -4,6 +4,7 @@
 #include "cuas_ground/radar_source.hpp"
 #include "cuas_ground/station.hpp"
 
+#include "cuas_msgs/msg/canister_status.hpp"
 #include "cuas_msgs/msg/ground_station_status.hpp"
 #include "cuas_msgs/msg/mission_mode.hpp"
 #include "cuas_msgs/msg/operator_command.hpp"
@@ -43,6 +44,7 @@ class GroundNode : public rclcpp::Node {
   void on_air_mode(const cuas_msgs::msg::MissionMode::SharedPtr msg);
   void on_seeker(const cuas_msgs::msg::SeekerMeasurement::SharedPtr msg);
   void on_ownship(const cuas_msgs::msg::OwnshipState::SharedPtr msg);
+  void on_canister(const cuas_msgs::msg::CanisterStatus::SharedPtr msg);
   void tick();
   void maybe_auto();
   void publish_designation(const cuas::Designation& d);
@@ -95,6 +97,13 @@ class GroundNode : public rclcpp::Node {
   double site_lon_{-74.6872};
   double site_ring_m_{2000.0};
   std::string site_name_{"SITE-1"};
+  uint8_t canister_phase_{0};
+  std::string canister_phase_name_{"STOWED"};
+  bool canister_gps_ok_{false};
+  bool canister_att_ok_{false};
+  bool canister_hatch_open_{false};
+  bool canister_airborne_{false};
+  std::string canister_reason_;
 
   rclcpp::Publisher<cuas_msgs::msg::TargetDesignation>::SharedPtr pub_des_;
   rclcpp::Publisher<cuas_msgs::msg::TrackUpdate>::SharedPtr pub_trk_;
@@ -111,6 +120,7 @@ class GroundNode : public rclcpp::Node {
   rclcpp::Subscription<cuas_msgs::msg::MissionMode>::SharedPtr sub_mode_;
   rclcpp::Subscription<cuas_msgs::msg::SeekerMeasurement>::SharedPtr sub_seek_;
   rclcpp::Subscription<cuas_msgs::msg::OwnshipState>::SharedPtr sub_own_;
+  rclcpp::Subscription<cuas_msgs::msg::CanisterStatus>::SharedPtr sub_can_;
   rclcpp::TimerBase::SharedPtr timer_;
   rclcpp::TimerBase::SharedPtr watchdog_timer_;
 };

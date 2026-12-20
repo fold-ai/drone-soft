@@ -87,6 +87,7 @@ TEST(CopApi, StatusJsonHasTracksOwnshipLegalBanner) {
   EXPECT_NE(js.find("\"ownship\":{\"valid\":true"), std::string::npos);
   EXPECT_EQ(js.find("EMP coil"), std::string::npos);
   EXPECT_EQ(js.find("HPM waveform"), std::string::npos);
+  EXPECT_NE(js.find("\"canister\":{\"phase\":\"STOWED\""), std::string::npos);
 }
 
 TEST(CopApi, HttpDispatchFireAndAbort) {
