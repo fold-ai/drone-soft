@@ -8,7 +8,8 @@ Scenarios (arg `scenario`):
   bird_size     — vision L0, 0.25 m span (bird-sized, production px gate)
   turn_hold     — target coordinated turn; lock must hold ≥ 2 s
   fov_reacquire — strapdown (not slaved); crossing exit, yaw to predicted LOS
-  uplink_coast  — dropout then restore (COAST_UPLINK → MIDCOURSE)
+  uplink_coast  — ground mute then restore (COAST_UPLINK → MIDCOURSE)
+                  Packed-UDP delay/jitter/loss + BURST: radio_sil.launch.py
 
 X500 / mock kinematics are the SIL mule, not the 10 km tailsitter.
 """
