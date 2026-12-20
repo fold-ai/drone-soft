@@ -215,7 +215,7 @@ void OnboardNode::on_arm(const std::shared_ptr<cuas_msgs::srv::RequestArmTakeoff
 void OnboardNode::tick() {
   const double t = now().seconds();
   const bool des_ok = designation_ && cuas::designation_valid(*designation_);
-  const auto fused = fusion_.update(t, ownship_);
+  const auto fused = fusion_.update(t, ownship_, last_mode_.mode);
 
   cuas::ModeInput in;
   in.t_s = t;
@@ -253,6 +253,7 @@ void OnboardNode::tick() {
   in.predicted_miss_inside_envelope = fused.valid && fused.predicted_miss_m <= gcfg_.r_eff_m;
   in.range_m = fused.range_m;
   in.capture_ok = cuas::pn_capture_ok(ownship_, fused, gates_);
+  in.fusion_ok = fused.valid && fused.quality_ok;
 
   // Fix: in.arm_takeoff_granted is set in on_arm via a member. See armed_latch_ below.
   last_mode_ = mode_machine_.step(in);
@@ -279,6 +280,11 @@ void OnboardNode::tick() {
     ft.predicted_miss_m = fused.predicted_miss_m;
     ft.range_m = fused.range_m;
     ft.t_valid = s_to_stamp(fused.t_s);
+    ft.quality = fused.quality;
+    ft.nis_seeker = fused.nis_seeker;
+    ft.nis_uplink = fused.nis_uplink;
+    ft.fusion_method = static_cast<uint8_t>(fused.method);
+    ft.quality_ok = fused.quality_ok;
     pub_fused_->publish(ft);
   }
 

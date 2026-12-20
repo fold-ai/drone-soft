@@ -130,7 +130,7 @@ TEST(E2eSil, DesignateUplinkMidcourseVisionLockNotBirdFovRecapture) {
       locked_bird = true;
     }
     fusion.ingest_seeker(sm);
-    const auto fused = fusion.update(t, own);
+    const auto fused = fusion.update(t, own, mm.mode());
     last_fused = fused;
 
     if (!designated_step) {
@@ -158,6 +158,7 @@ TEST(E2eSil, DesignateUplinkMidcourseVisionLockNotBirdFovRecapture) {
     in.seeker_ambiguous = sm.ambiguous;
     in.range_m = fused.range_m;
     in.capture_ok = pn_capture_ok(own, fused, gates);
+    in.fusion_ok = fused.valid && fused.quality_ok;
     in.predicted_miss_inside_envelope = fused.valid && fused.predicted_miss_m < gcfg.r_eff_m;
     const auto mo = mm.step(in);
 

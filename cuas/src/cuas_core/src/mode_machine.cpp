@@ -34,7 +34,7 @@ ModeOutput ModeMachine::step(const ModeInput& in) {
                           mode_ == Mode::Reacquire;
     o.arm_effector = (mode_ == Mode::Terminal || mode_ == Mode::EngageWindow) && !o.rtb;
     o.fire_ok = (mode_ == Mode::EngageWindow) && seeker_lock_held && !in.class_bird &&
-                !in.class_person && !in.seeker_ambiguous;
+                !in.class_person && !in.seeker_ambiguous && in.fusion_ok;
     if (cfg_.no_fire_if_coasting && coasting) {
       o.fire_ok = false;
       o.arm_effector = false;
@@ -50,7 +50,7 @@ ModeOutput ModeMachine::step(const ModeInput& in) {
   const bool inhibit_clear = !in.inhibit_people && !in.inhibit_ground && !in.class_person;
   // Dual AND for MIDCOURSE→TERMINAL (architecture §2.2). Coast may still hand to seeker.
   const bool handover_ok = seeker_acq && in.capture_ok && in.class_uas && inhibit_clear &&
-                           !in.class_bird;
+                           !in.class_bird && in.fusion_ok;
   const bool terminal_ready = handover_ok && in.uplink_fresh;
   const bool in_envelope = in.predicted_miss_inside_envelope && in.range_m <= cfg_.r_engage_m &&
                            !in.class_bird && !in.class_person;
@@ -134,6 +134,11 @@ ModeOutput ModeMachine::step(const ModeInput& in) {
       return fill("coasting on predicted track");
 
     case Mode::Terminal:
+      if (!in.fusion_ok) {
+        mode_ = Mode::CoastSeeker;
+        seeker_coast_start_s_ = in.t_s;
+        return fill("fusion quality fail-closed; COAST_SEEKER (no fire)");
+      }
       if (!seeker_lock_held) {
         mode_ = Mode::CoastSeeker;
         seeker_coast_start_s_ = in.t_s;
@@ -185,6 +190,11 @@ ModeOutput ModeMachine::step(const ModeInput& in) {
     case Mode::EngageWindow:
       if (in.inhibit_people || in.class_person || in.inhibit_ground) {
         return abort("inhibit during engage window");
+      }
+      if (!in.fusion_ok) {
+        mode_ = Mode::CoastSeeker;
+        seeker_coast_start_s_ = in.t_s;
+        return fill("fusion quality fail-closed in envelope; COAST_SEEKER (no fire)");
       }
       if (!seeker_lock_held) {
         mode_ = Mode::CoastSeeker;

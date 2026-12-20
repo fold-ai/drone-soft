@@ -177,7 +177,7 @@ struct Sil {
     }
     last_sm = sm;
 
-    const auto fused = fusion.update(t, own);
+    const auto fused = fusion.update(t, own, last);
     ModeInput in;
     in.t_s = t;
     in.has_valid_designation = des && designation_valid(*des);
@@ -191,6 +191,7 @@ struct Sil {
     in.predicted_miss_inside_envelope = fused.valid && fused.predicted_miss_m < gcfg.r_eff_m;
     in.range_m = fused.range_m;
     in.capture_ok = pn_capture_ok(own, fused, gates);
+    in.fusion_ok = fused.valid && fused.quality_ok;
     in.class_bird = class_out == Classification::Bird;
     in.class_person = class_out == Classification::Person;
     in.class_uas = !in.class_bird && !in.class_person;
