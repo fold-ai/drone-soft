@@ -38,6 +38,9 @@ enum class Mode : uint8_t {
 
 enum class FusedSource : uint8_t { None = 0, Uplink = 1, Seeker = 2, Fused = 3 };
 
+/// How the uplink prior was applied this cycle (seeker mix is `FusedSource`).
+enum class FusionMethod : uint8_t { None = 0, Imf = 1, Ci = 2, Seeker = 3, Coast = 4 };
+
 inline const char* mode_name(Mode m) {
   switch (m) {
     case Mode::Idle: return "IDLE";
@@ -204,6 +207,12 @@ struct FusionOutput {
   double range_m = 0.0;
   Vec3 intercept_ned = Vec3::Zero();
   bool intercept_feasible = false;
+  double quality = 0.0;
+  double nis_seeker = 0.0;
+  double nis_uplink = 0.0;
+  FusionMethod method = FusionMethod::None;
+  bool seeker_gated = false;
+  bool quality_ok = false;
 };
 
 struct GuidanceCommand {
@@ -283,6 +292,9 @@ struct ModeInput {
   /// Seeker lock is also fail-closed until airborne when canister_required.
   bool canister_required = false;
   bool canister_airborne = true;
+  /// Fail-closed: estimator covariance / NIS / speed envelope. Default true so
+  /// unit tests that do not drive fusion still exercise the mode machine.
+  bool fusion_ok = true;
 };
 
 struct ModeOutput {

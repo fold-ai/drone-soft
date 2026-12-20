@@ -96,7 +96,7 @@ struct Sil {
       fusion.ingest_seeker(SeekerMeasurement{});
     }
 
-    const auto fused = fusion.update(t, own);
+    const auto fused = fusion.update(t, own, last);
     ModeInput in;
     in.t_s = t;
     in.has_valid_designation = des && designation_valid(*des);
@@ -114,6 +114,7 @@ struct Sil {
     gates.r_seeker_lock_m = mcfg.r_seeker_m;
     gates.r_seeker_min_m = mcfg.r_seeker_min_m;
     in.capture_ok = pn_capture_ok(own, fused, gates);
+    in.fusion_ok = fused.valid && fused.quality_ok;
     in.class_uas = sm.classification != Classification::Bird &&
                    sm.classification != Classification::Person;
     in.class_bird = sm.classification == Classification::Bird;
@@ -313,6 +314,78 @@ TEST(SilScenarios, RadarMidcourseThenSeekerImpactNypdSpeeds) {
   EXPECT_LT(min_range, 25.0);
   EXPECT_LE(s.own_dyn.state.v.norm(), kInterceptorVMaxMps + 2.0);
   EXPECT_GE(s.own_dyn.state.v.norm(), kInterceptorVMinMps - 15.0);
+}
+
+TEST(SilScenarios, FastHostileHandoverAndClutterReject) {
+  Sil s;
+  GeofenceConfig fc;
+  fc.radius_h_m = 2000.0;
+  fc.z_down_min = -200.0;
+  s.fence = Geofence(fc);
+  s.gcfg.v_min_mps = kInterceptorVMinMps;
+  s.gcfg.v_max_mps = kInterceptorVMaxMps;
+  s.mcfg.r_seeker_m = 500.0;
+  s.mcfg.r_seeker_min_m = 1.0;
+  s.mcfg.r_engage_m = 40.0;
+  s.mm = ModeMachine(s.mcfg);
+  MockEoIrConfig sc;
+  sc.lock_range_m = 500.0;
+  sc.min_range_m = 1.0;
+  sc.gimbal_slaved = true;
+  s.seeker = MockEoIrSeeker(sc);
+  s.own_dyn.state.p = {0, 0, -20};
+  s.own_dyn.state.v = {kInterceptorCruiseMps, 0, 0};
+  s.tgt_dyn.state.p = {900.0, 0.0, -40.0};
+  s.tgt_dyn.state.v = {-kmh_to_mps(200.0), 0.0, 0.0};
+  s.seeker_enable = true;
+  s.designate();
+  s.tick(0.0, 0.02);
+  s.armed = true;
+  bool terminal = false;
+  bool quality_ok = true;
+  double t_term = 0.0;
+  FusionOutput fused_term;
+  for (int i = 1; i < 250; ++i) {
+    const double t = 0.02 * i;
+    const auto o = s.tick(t, 0.02);
+    Ownship own;
+    own.valid = true;
+    own.state = s.own_dyn.state;
+    const auto fused = s.fusion.update(t, own, o.mode);
+    quality_ok = quality_ok && fused.quality_ok;
+    if (o.mode == Mode::Terminal || o.mode == Mode::EngageWindow) {
+      terminal = true;
+      t_term = t;
+      fused_term = fused;
+      EXPECT_TRUE(fused.quality_ok);
+      EXPECT_LT(fused.nis_seeker, 13.82);
+      break;
+    }
+  }
+  EXPECT_TRUE(terminal);
+  EXPECT_TRUE(quality_ok);
+
+  // Clutter blob well off the live LOS must not steal the fused track.
+  Ownship own;
+  own.valid = true;
+  own.state = s.own_dyn.state;
+  const double y0 = fused_term.state.p.y();
+  double az = 0.0;
+  double el = 0.0;
+  az_el_from_los(fused_term.state.p - own.state.p, az, el);
+  SeekerMeasurement clutter{};
+  clutter.t_s = t_term + 0.01;
+  clutter.locked = true;
+  clutter.associated = true;
+  clutter.associated_track_id = 42;
+  clutter.az_rad = az + 0.25;  // ~14° off cue
+  clutter.el_rad = el;
+  clutter.quality = 0.95;
+  s.fusion.ingest_seeker(clutter);
+  const auto fused = s.fusion.update(t_term + 0.02, own, Mode::Terminal);
+  EXPECT_TRUE(fused.seeker_gated);
+  EXPECT_GT(fused.nis_seeker, 9.21);
+  EXPECT_NEAR(fused.state.p.y(), y0, 8.0);
 }
 
 TEST(SilScenarios, OperatorAbort) {
