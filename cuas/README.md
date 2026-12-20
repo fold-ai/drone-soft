@@ -43,6 +43,10 @@ ros2 launch cuas_bringup sil.launch.py
 ros2 launch cuas_bringup sil.launch.py use_vision:=true
 ros2 launch cuas_bringup sil.launch.py use_radio_bridge:=true   # DDS on LAN, packed UDP loopback
 ros2 launch cuas_bringup sil.launch.py ingest_mode:=sil_radar uas_sigma_m:=2.0 inject_bird:=true
+ros2 launch cuas_bringup sil.launch.py ingest_mode:=sil_radar sil_asterix_cat:=48 inject_bird:=true
+# live mast / vendor stand-in (JSON or CAT 048/062 datagrams) + optional SIL emitter:
+#   sil_asterix_udp --port 45210 --cat 62 --bird
+ros2 launch cuas_bringup ground.launch.py ingest_mode:=udp
 ros2 launch cuas_bringup ground.launch.py                       # HITL station + radio TX (no auto-designate)
 ros2 launch cuas_bringup e2e.launch.py                         # designate → uplink → midcourse → 1–3 m drone lock (not bird) → FOV recapture
 ros2 launch cuas_bringup container.launch.py                   # canister stow → hatch/eject → MIDCOURSE uplink → UAS lock (bird reject) → FOV coast
@@ -80,6 +84,9 @@ MCAP: `src/cuas_bringup/config/mcap_evidence.yaml` (native chunk Zstd). Record `
 | FOV recapture (strapdown yaw/pitch, target walks off-frame) | `FovRecapture` |
 | Packed UDP TrackUpdate | `cuas_radio` `PackedTrack` |
 | ASTERIX CAT 048/062 / JSON plots → TrackUpdate | `cuas_ground` `RadarIngest` |
+| Public CAT 048/062 sample decode + generated SIL datagrams | `cuas_ground` `Asterix` |
+| UDP SIL (noisy CAT 048/062 loopback, bird no-fire) | `cuas_ground` `SilUdp` |
+| Late plot OOSM buffer (400 ms) vs 500 ms stale-drop | `cuas_ground` `Tracker.Oosm*` |
 | SIL 1–3 m UAS vs bird tracks | `cuas_ground` `SilRadar` |
 | Ground→air e2e (1–3 m drone, not bird, FOV recapture) | `cuas_vision` `E2eSil`, `cuas_bringup` `test_e2e.py` / `e2e.launch.py` |
 | Container/canister launch (stow → hatch → eject → uplink) | `cuas_core` `Canister`, `cuas_bringup` `test_container.py` / `container.launch.py` |
@@ -131,8 +138,8 @@ HTML + Foxglove layout in `src/cuas_bringup/operator/`. Designate (`/cuas/ground
 
 ## Real vs stub
 
-**Real in this branch:** ICD, arm gate, dual-condition mode machine with COAST_SEEKER/REACQUIRE, IMF uplink + sequential angle EKF, TPN/APN, χ² 3-of-5, OC-SORT+BYTE, blob SIL detector, YOLOX Megvii letterbox + decode + **CPU NMS**, TensorRT FP16 load/infer path (when JetPack is present), packed UDP radio (latest-wins, abort/downlink datagrams), accel-only PX4 contract, two-gate payload AND, synthetic `/camera/image_raw` L0, Gazebo L1 launch wrapper (mule), **ground station** (designate-before-launch, 20 Hz synthetic radar, ASTERIX CAT-048/062 ingest, HITL designate/arm/abort/inhibit, drone/bird/person filter, Foxglove + `ground_ui` + operator panel).
+**Real in this branch:** ICD, arm gate, dual-condition mode machine with COAST_SEEKER/REACQUIRE, IMF uplink + sequential angle EKF, TPN/APN, χ² 3-of-5, OC-SORT+BYTE, blob SIL detector, YOLOX Megvii letterbox + decode + **CPU NMS**, TensorRT FP16 load/infer path (when JetPack is present), packed UDP radio (latest-wins, abort/downlink datagrams), accel-only PX4 contract, two-gate payload AND, synthetic `/camera/image_raw` L0, Gazebo L1 launch wrapper (mule), **ground station** (designate-before-launch, 20 Hz synthetic or **UDP SIL CAT 048/062**, ASTERIX CAT-048/062 ingest, IMM-EKF + 400 ms OOSM, HITL designate/arm/abort/inhibit, drone/bird/person filter, Foxglove + `ground_ui` + operator panel).
 
-**Stub / later:** Trained YOLOX-S **P2** weights (stock YOLOX-S P3/P4/P5 export is in-tree), Kalibr-measured `T_cam_imu`, live PX4 `gz_x500_mono_cam` world (set `PX4_GZ_LAUNCH`), v4l2loopback L2, ground IMM-EKF on live ASTERIX plots (ingest stub is in `cuas_ground`; filter is not), live Silvus, independent inhibit MCU, any EM payload internals (never in-tree).
+**Stub / later:** Trained YOLOX-S **P2** weights (stock YOLOX-S P3/P4/P5 export is in-tree), Kalibr-measured `T_cam_imu`, live PX4 `gz_x500_mono_cam` world (set `PX4_GZ_LAUNCH`), v4l2loopback L2, live mast radar (codec is a UAP subset, not full EUROCONTROL), live Silvus, independent inhibit MCU, any EM payload internals (never in-tree).
 
 YOLOX-S Apache ONNX export: `tools/export_yolox_onnx.py` (no Ultralytics, no `yolov8n.pt`). Orin NX engine: `docs/tensorrt-yolox.md` and `tools/build_tensorrt_engine.py --from-export`.

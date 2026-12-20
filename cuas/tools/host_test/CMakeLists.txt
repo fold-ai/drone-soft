@@ -70,6 +70,7 @@ if(Eigen3_FOUND)
   add_library(cuas_ground_host
     ${GROUND_SRC}/src/designation_gate.cpp
     ${GROUND_SRC}/src/radar_source.cpp
+    ${GROUND_SRC}/src/sil_asterix.cpp
     ${GROUND_SRC}/src/station.cpp
     ${GROUND_SRC}/src/imm_ekf.cpp
     ${GROUND_SRC}/src/tracker.cpp

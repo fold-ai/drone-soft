@@ -119,11 +119,18 @@ bool ingest_bytes(const uint8_t* data, size_t n, std::vector<RadarPlot>* out) {
     const std::string_view text(reinterpret_cast<const char*>(data + i), n - i);
     return parse_json_plots(text, out);
   }
-  if (lead == kCat048 || lead == kCat062) {
+  auto looks_asterix = [](const uint8_t* p, size_t m) {
+    if (m < 3) {
+      return false;
+    }
+    const uint16_t len = static_cast<uint16_t>((uint16_t(p[1]) << 8) | p[2]);
+    return len >= 4 && static_cast<size_t>(len) <= m;
+  };
+  if (looks_asterix(data + i, n - i)) {
     return decode_asterix(data + i, n - i, out, nullptr);
   }
   // Some stacks prepend a 16-bit length; try CAT at offset 2.
-  if (n - i >= 5 && (data[i + 2] == kCat048 || data[i + 2] == kCat062)) {
+  if (n - i >= 5 && looks_asterix(data + i + 2, n - i - 2)) {
     return decode_asterix(data + i + 2, n - i - 2, out, nullptr);
   }
   return false;
