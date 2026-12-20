@@ -18,6 +18,7 @@ find_package(cuas_core REQUIRED)
 find_package(cuas_vision REQUIRED)
 find_package(cuas_onboard REQUIRED)
 find_package(sensor_msgs REQUIRED)
+find_package(ament_index_cpp REQUIRED)
 find_package(OpenCV REQUIRED COMPONENTS core imgproc)
 
 add_library(cuas_seeker_lib
@@ -29,7 +30,7 @@ target_include_directories(cuas_seeker_lib PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>
 )
-ament_target_dependencies(cuas_seeker_lib rclcpp cuas_msgs cuas_onboard sensor_msgs)
+ament_target_dependencies(cuas_seeker_lib rclcpp cuas_msgs cuas_onboard sensor_msgs ament_index_cpp)
 target_link_libraries(cuas_seeker_lib cuas_core::cuas_core cuas_vision::cuas_vision ${OpenCV_LIBS})
 
 add_executable(mock_seeker_node src/mock_seeker_main.cpp)

@@ -1,4 +1,6 @@
 # v1 lock / handover gates (visual-seeker-stack.md §2.6). SIL starting points, not certified.
+# Cam–IMU: src/cuas_core/config/camchain-imucam-sil.yaml (Kalibr-shaped SIL placeholder;
+# cannot run kalibr_calibrate_imu_camera without a camera).
 handover:
   radar_snr_db_handover: 10.0
   radar_snr_db_fire: 13.0

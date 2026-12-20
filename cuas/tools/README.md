@@ -8,6 +8,8 @@
 | `build_tensorrt_engine.py` | ONNX → TensorRT FP16 on the **target Orin NX**. `--from-export` reads that sidecar. NMS stays in C++. |
 | `build_yolox_engine.py` | Alias of `build_tensorrt_engine.py` (same flags). |
 
+Kalibr-shaped SIL `T_cam_imu` (not a measured bag; no camera on this host): `src/cuas_core/config/camchain-imucam-sil.yaml`. Loader tests: `test_kalibr_camchain` (C++) and `tools/host_test/test_kalibr_camchain.py`.
+
 Refuse-path tests (no torch / no TensorRT / no `yolov8n.pt`):
 
 ```bash
