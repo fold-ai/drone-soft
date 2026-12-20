@@ -1,15 +1,23 @@
-"""Software-in-the-loop: ground + onboard + seeker + PX4 sink + payload stub.
+"""Software-in-the-loop: ground + onboard + seeker + PX4 uXRCE + payload stub.
 
 RF hop is packed UDP (cuas_radio). ROS 2 / Cyclone stays on the companion LAN.
 Default seeker is the GNC mock; use_vision:=true swaps in /camera/image_raw + blob/YOLOX.
+
+PX4: OffboardSetpoint → uXRCE-DDS `/fmu/in/*` (virtual mock, or real SITL).
+`px4_backend:=sink` keeps the old point-mass node. `px4_backend:=none` if
+another launch already started the adapter (gz_l1).
 
 Full ground→air chain (1–3 m drone lock, bird reject, FOV recapture):
 `ros2 launch cuas_bringup e2e.launch.py`
 """
 
+import os
+
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition, UnlessCondition
+from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
@@ -43,11 +51,24 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("uas_sigma_m", default_value="2.0"),
             DeclareLaunchArgument("use_operator_panel", default_value="false"),
             DeclareLaunchArgument("operator_port", default_value="8088"),
-            Node(
-                package="cuas_px4_adapter",
-                executable="px4_offboard_sink",
-                name="px4_offboard_sink",
-                output="screen",
+            DeclareLaunchArgument(
+                "px4_backend",
+                default_value="uxrce",
+                description="uxrce (default) | sink | none",
+            ),
+            DeclareLaunchArgument("world", default_value="default"),
+            DeclareLaunchArgument("interceptor_model", default_value="gz_x500_mono_cam"),
+            DeclareLaunchArgument("http_port", default_value="8090"),
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(
+                    os.path.join(get_package_share_directory("cuas_bringup"), "launch",
+                                 "px4_uxrce.launch.py")
+                ),
+                launch_arguments={
+                    "backend": LaunchConfiguration("px4_backend"),
+                    "world": LaunchConfiguration("world"),
+                    "interceptor_model": LaunchConfiguration("interceptor_model"),
+                }.items(),
             ),
             Node(
                 package="cuas_onboard",
@@ -149,7 +170,7 @@ def generate_launch_description() -> LaunchDescription:
                         "inject_bird": ParameterValue(inject_bird, value_type=bool),
                         "uas_sigma_m": ParameterValue(uas_sigma_m, value_type=float),
                         "radar_source": "synthetic",
-                        "http_port": 8090,
+                        "http_port": ParameterValue(LaunchConfiguration("http_port"), value_type=int),
                     }
                 ],
             ),

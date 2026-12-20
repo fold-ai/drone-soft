@@ -20,8 +20,14 @@ def _nodes(seeker_enabled: str = "true", dropout: str = "0.0", abort: str = "0.0
     return [
         launch_ros.actions.Node(
             package="cuas_px4_adapter",
-            executable="px4_offboard_sink",
-            name="px4_offboard_sink",
+            executable="px4_sitl_mock",
+            name="px4_sitl_mock",
+            parameters=[{"start_d": -5.0}],
+        ),
+        launch_ros.actions.Node(
+            package="cuas_px4_adapter",
+            executable="px4_uxrce_adapter",
+            name="px4_uxrce_adapter",
         ),
         launch_ros.actions.Node(
             package="cuas_onboard",

@@ -46,3 +46,14 @@ px4_offboard_sink:
   ros__parameters:
     rate_hz: 50.0
     start_d: -5.0
+
+px4_uxrce_adapter:
+  ros__parameters:
+    rate_hz: 50.0
+    heartbeat_hz: 10.0
+    setpoint_timeout_s: 0.5
+
+px4_sitl_mock:
+  ros__parameters:
+    rate_hz: 50.0
+    start_d: -5.0

@@ -3,7 +3,7 @@
 <package format="3">
   <name>cuas_px4_adapter</name>
   <version>0.1.0</version>
-  <description>PX4 offboard adapter: SIL point-mass sink; same OffboardSetpoint topic for MAVLink later.</description>
+  <description>PX4 uXRCE-DDS offboard adapter (OffboardSetpoint → TrajectorySetpoint) plus virtual SITL mock. Point-mass sink remains a fallback. No EMP/HPM.</description>
   <maintainer email="autonomy@nypd.example">NYPD C-UAS Autonomy</maintainer>
   <license>Apache-2.0</license>
 
@@ -11,6 +11,8 @@
   <depend>rclcpp</depend>
   <depend>cuas_msgs</depend>
   <depend>cuas_core</depend>
+  <depend>px4_msgs</depend>
+  <test_depend>ament_cmake_gtest</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>

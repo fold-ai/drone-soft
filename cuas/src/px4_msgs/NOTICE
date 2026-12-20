@@ -1,0 +1,11 @@
+This directory vendors a subset of PX4/px4_msgs (BSD-3-Clause) so the
+interceptor companion can speak the same ROS 2 types as PX4 SITL uXRCE-DDS
+without cloning the full Autopilot tree.
+
+Messages match PX4/px4_msgs main (package version 1.17.0):
+  OffboardControlMode, TrajectorySetpoint, VehicleCommand,
+  VehicleLocalPosition, VehicleAttitude, VehicleStatus.
+
+For a live PX4 SITL binary, overlay this package with the px4_msgs branch
+that matches the firmware, or keep these files in sync with that release.
+Do not mix MAVROS ENU helpers with these NED types.

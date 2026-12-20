@@ -15,8 +15,12 @@ X500 / mock kinematics are the SIL mule, not the 10 km tailsitter.
 
 from __future__ import annotations
 
+import os
+
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
+from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -100,8 +104,13 @@ def _build(context, *args, **kwargs):
         "min_seeker_quality": 0.5,
     }
     nodes = [
-        Node(package="cuas_px4_adapter", executable="px4_offboard_sink", name="px4_offboard_sink",
-             output="screen"),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(get_package_share_directory("cuas_bringup"), "launch",
+                             "px4_uxrce.launch.py")
+            ),
+            launch_arguments={"backend": "uxrce", "start_d": "-5.0"}.items(),
+        ),
         Node(package="cuas_onboard", executable="onboard_node", name="onboard_node",
              output="screen", parameters=[onboard_params]),
         Node(package="cuas_onboard", executable="payload_proxy_node", name="payload_proxy",

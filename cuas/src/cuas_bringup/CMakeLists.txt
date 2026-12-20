@@ -12,7 +12,7 @@ install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../../ground_ui/index.html
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../../ground_ui/dist
   DESTINATION share/${PROJECT_NAME}/operator
 )
-install(PROGRAMS scripts/operator_panel.py
+install(PROGRAMS scripts/operator_panel.py scripts/px4_sitl_x500.sh
   DESTINATION lib/${PROJECT_NAME}
 )
 
@@ -25,6 +25,8 @@ if(BUILD_TESTING)
     add_launch_test(test/test_lock_proof_coast.py TARGET test_lock_proof_coast TIMEOUT 90)
     add_launch_test(test/test_e2e.py TARGET test_e2e TIMEOUT 90)
     add_launch_test(test/test_container.py TARGET test_container TIMEOUT 90)
+    add_launch_test(test/test_gz_l1.py TARGET test_gz_l1 TIMEOUT 90)
+    add_launch_test(test/test_uxrce_loop.py TARGET test_uxrce_loop TIMEOUT 60)
   endif()
   find_package(ament_cmake_pytest QUIET)
   if(ament_cmake_pytest_FOUND)

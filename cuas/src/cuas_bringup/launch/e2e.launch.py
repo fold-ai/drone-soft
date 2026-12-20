@@ -4,8 +4,12 @@
 X500 / Gazebo is not required. Packed UDP is the RF hop; ROS 2 stays on LAN.
 """
 
+import os
+
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, LogInfo
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, LogInfo
+from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -37,15 +41,23 @@ def generate_launch_description() -> LaunchDescription:
             LogInfo(
                 msg=(
                     "e2e SIL: designate → uplink → midcourse → 1–3 m drone lock "
-                    "(bird rejected) → FOV loss recapture"
+                    "(bird rejected) → FOV loss recapture; OffboardSetpoint via uXRCE-DDS"
                 )
             ),
-            Node(
-                package="cuas_px4_adapter",
-                executable="px4_offboard_sink",
-                name="px4_offboard_sink",
-                output="screen",
-                parameters=[{"start_n": 0.0, "start_e": 0.0, "start_d": -5.0}],
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(
+                    os.path.join(
+                        get_package_share_directory("cuas_bringup"),
+                        "launch",
+                        "px4_uxrce.launch.py",
+                    )
+                ),
+                launch_arguments={
+                    "backend": "uxrce",
+                    "start_n": "0.0",
+                    "start_e": "0.0",
+                    "start_d": "-5.0",
+                }.items(),
             ),
             Node(
                 package="cuas_onboard",

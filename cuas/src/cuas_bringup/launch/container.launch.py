@@ -7,8 +7,12 @@ Sequence (NET/INERT, no EMP/HPM):
   → FOV-loss COAST_SEEKER / REACQUIRE.
 """
 
+import os
+
+from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, LogInfo
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, LogInfo
+from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -43,23 +47,25 @@ def generate_launch_description() -> LaunchDescription:
             LogInfo(
                 msg=(
                     "container SIL: stowed → GPS/att → designate+dead-man+ARM → hatch "
-                    "→ eject → MIDCOURSE → UAS lock (bird reject) → FOV coast"
+                    "→ eject → uXRCE-DDS Offboard MIDCOURSE → UAS lock (bird reject) → FOV coast"
                 )
             ),
-            Node(
-                package="cuas_px4_adapter",
-                executable="px4_offboard_sink",
-                name="px4_offboard_sink",
-                output="screen",
-                parameters=[
-                    {
-                        "start_n": 0.0,
-                        "start_e": 0.0,
-                        "start_d": 0.2,
-                        "canister_enabled": True,
-                        "eject_vd_mps": -18.0,
-                    }
-                ],
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(
+                    os.path.join(
+                        get_package_share_directory("cuas_bringup"),
+                        "launch",
+                        "px4_uxrce.launch.py",
+                    )
+                ),
+                launch_arguments={
+                    "backend": "uxrce",
+                    "canister_enabled": "true",
+                    "start_n": "0.0",
+                    "start_e": "0.0",
+                    "start_d": "0.2",
+                    "eject_vd_mps": "-18.0",
+                }.items(),
             ),
             Node(
                 package="cuas_px4_adapter",
