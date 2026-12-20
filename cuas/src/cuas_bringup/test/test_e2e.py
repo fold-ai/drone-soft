@@ -68,9 +68,16 @@ class TestE2eSil(unittest.TestCase):
             _spin_until(node, 8.0, lambda: len(tracks) > 3),
             "expected packed-UDP uplink TrackUpdate on /cuas/radio/track_update",
         )
+        # Close-in e2e (target_n=28, r_engage_m=25) can leave MIDCOURSE for
+        # ENGAGE_WINDOW before this subscriber matches. Any of these means the
+        # packed-UDP uplink armed the vehicle.
         self.assertTrue(
-            _spin_until(node, 8.0, lambda: any(m.mode == MIDCOURSE for m in modes)),
-            "expected MIDCOURSE on fused uplink",
+            _spin_until(
+                node,
+                8.0,
+                lambda: any(m.mode in (MIDCOURSE, TERMINAL, ENGAGE) for m in modes),
+            ),
+            "expected MIDCOURSE/TERMINAL/ENGAGE on fused uplink",
         )
         self.assertTrue(
             _spin_until(
