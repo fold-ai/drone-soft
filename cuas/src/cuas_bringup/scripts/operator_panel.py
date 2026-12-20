@@ -389,6 +389,7 @@ class RosBridge:
         for t in msg.tracks:
             pos = list(t.state.position)
             vel = list(t.state.velocity)
+            qmap = {0: "confirmed", 1: "coasting", 2: "lost"}
             tracks.append(
                 {
                     "track_id": int(t.track_id),
@@ -402,6 +403,8 @@ class RosBridge:
                     "vn": float(vel[0]) if vel else 0.0,
                     "ve": float(vel[1]) if len(vel) > 1 else 0.0,
                     "vd": float(vel[2]) if len(vel) > 2 else 0.0,
+                    "quality": qmap.get(int(t.quality), "confirmed"),
+                    "age_s": float(t.age_since_plot_s),
                 }
             )
         STATE.update(tracks=tracks, radar_source=str(msg.radar_source or "synthetic"))
@@ -511,6 +514,10 @@ class RosBridge:
     def _fire(self, track_id: int) -> dict[str, Any]:
         snap = STATE.snapshot()
         cls = int(snap.get("classification") or 0)
+        if not snap.get("designated"):
+            return {"ok": False, "reason": "pre-launch TargetDesignation required"}
+        if not snap.get("deadman_ok"):
+            return {"ok": False, "reason": "dead-man required"}
         if cls == 2:
             return {"ok": False, "reason": "bird no-fire; track kept"}
         if cls == 4:

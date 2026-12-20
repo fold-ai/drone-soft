@@ -70,9 +70,12 @@ if(Eigen3_FOUND)
     ${GROUND_SRC}/src/designation_gate.cpp
     ${GROUND_SRC}/src/radar_source.cpp
     ${GROUND_SRC}/src/station.cpp
+    ${GROUND_SRC}/src/imm_ekf.cpp
+    ${GROUND_SRC}/src/tracker.cpp
+    ${GROUND_SRC}/src/cop_api.cpp
   )
   target_include_directories(cuas_ground_host PUBLIC ${GROUND_SRC}/include)
-  target_link_libraries(cuas_ground_host PUBLIC cuas_core_host)
+  target_link_libraries(cuas_ground_host PUBLIC cuas_core_host cuas_ground_ingest_host)
 
   add_executable(test_designation_gate ${GROUND_SRC}/test/test_designation_gate.cpp)
   target_link_libraries(test_designation_gate PRIVATE cuas_ground_host GTest::gtest GTest::gtest_main)
@@ -81,6 +84,14 @@ if(Eigen3_FOUND)
   add_executable(test_abort ${GROUND_SRC}/test/test_abort.cpp)
   target_link_libraries(test_abort PRIVATE cuas_ground_host GTest::gtest GTest::gtest_main)
   add_test(NAME abort COMMAND test_abort)
+
+  add_executable(test_imm_tracker ${GROUND_SRC}/test/test_imm_tracker.cpp)
+  target_link_libraries(test_imm_tracker PRIVATE cuas_ground_host GTest::gtest GTest::gtest_main)
+  add_test(NAME imm_tracker COMMAND test_imm_tracker)
+
+  add_executable(test_cop_api ${GROUND_SRC}/test/test_cop_api.cpp)
+  target_link_libraries(test_cop_api PRIVATE cuas_ground_host GTest::gtest GTest::gtest_main)
+  add_test(NAME cop_api COMMAND test_cop_api)
 endif()
 
 find_package(OpenCV QUIET COMPONENTS core imgproc dnn videoio)

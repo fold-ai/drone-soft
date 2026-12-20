@@ -247,6 +247,7 @@ function fireEnabled(st: StationStatus): boolean {
     !st.inhibit_ground &&
     !st.inhibit_latched &&
     st.site_clear &&
+    !!st.deadman_ok &&
     !st.fire_blocked
   );
 }
@@ -763,9 +764,42 @@ function bind(): void {
   });
 }
 
+let ws: WebSocket | null = null;
+function attachWs(base: string): void {
+  if (ws || !base) {
+    return;
+  }
+  const u = base.replace(/^http/, "ws") + "/ws";
+  try {
+    const sock = new WebSocket(u);
+    sock.onmessage = (ev) => {
+      try {
+        const raw = JSON.parse(String(ev.data)) as StationStatus & Record<string, unknown>;
+        lastLive = normalizeStatus(raw);
+        render(lastLive, true);
+      } catch {
+        /* ignore */
+      }
+    };
+    sock.onopen = () => {
+      ws = sock;
+    };
+    sock.onclose = () => {
+      if (ws === sock) {
+        ws = null;
+      }
+    };
+  } catch {
+    /* poll fallback */
+  }
+}
+
 map = bootMap($("cop-map"));
 bind();
 void tick();
 window.setInterval(() => {
   void tick();
+  if (liveApi && !ws) {
+    attachWs(liveApi);
+  }
 }, 200);

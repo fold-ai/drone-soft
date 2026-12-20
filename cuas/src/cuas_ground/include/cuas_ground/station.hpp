@@ -6,6 +6,7 @@
 #include "cuas_ground/designation_gate.hpp"
 #include "cuas_ground/hitl.hpp"
 #include "cuas_ground/radar_source.hpp"
+#include "cuas_ground/tracker.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -34,6 +35,7 @@ struct StationSnapshot {
   bool site_clear = true;
   bool deadman_ok = false;
   bool arm_requested = false;
+  bool rtb_latched = false;
   cuas::Classification operator_class = cuas::Classification::Unknown;
   std::string radar_source = "synthetic";
   uint8_t radar_track_count = 0;
@@ -68,6 +70,8 @@ class GroundStation {
 
   cuas::ArmDecision request_arm(uint64_t track_id);
   void abort(const char* note);
+  void rtb(const char* note);
+  void note_fire();
   void set_inhibit_people(bool v);
   void set_inhibit_ground(bool v);
   void set_inhibit_latch(bool v);
@@ -87,17 +91,21 @@ class GroundStation {
   StationSnapshot snapshot() const;
   const OperatorTrack* track(uint64_t id) const;
   bool fire_blocked() const { return hitl_.fire_blocked(); }
+  double last_tick_s() const { return last_tick_s_; }
+  const GroundTracker& tracker() const { return tracker_; }
 
  private:
   OperatorTrack* mutable_track(uint64_t id);
 
   Config cfg_;
   HitlController hitl_;
+  GroundTracker tracker_;
   std::optional<cuas::Designation> designation_;
   uint32_t designation_seq_ = 0;
   uint32_t uplink_seq_ = 0;
   std::unordered_map<uint64_t, OperatorTrack> tracks_;
   std::string radar_source_name_{"synthetic"};
+  double last_tick_s_ = 0.0;
 };
 
 }  // namespace cuas_ground

@@ -17,7 +17,7 @@ inline constexpr uint16_t kPackedVersion = 1;
 struct PackedOperatorCommand {
   uint32_t magic = kMagicOp;
   uint16_t version = kPackedVersion;
-  uint8_t command = 0;  // 3 abort, 4 inhibit, 5 clear, 7 watchdog
+  uint8_t command = 0;  // 3 abort, 4 inhibit, 5 clear, 6 fire, 7 watchdog, 8 RTB
   uint8_t reserved = 0;
   uint64_t track_id = 0;
   uint32_t seq = 0;

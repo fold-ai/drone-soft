@@ -1,6 +1,7 @@
 #include "cuas_ground/ground_node.hpp"
 
 #include "cuas_core/types.hpp"
+#include "cuas_ground/cop_api.hpp"
 
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -15,6 +16,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <sstream>
+#include <string_view>
 
 namespace cuas_ground {
 namespace {
@@ -68,65 +70,6 @@ cuas::Mat6 cov_from_array(const std::array<double, 36>& a) {
   return P;
 }
 
-bool json_bool(const std::string& b, const char* key, bool def) {
-  const std::string pat = std::string("\"") + key + "\"";
-  const auto i = b.find(pat);
-  if (i == std::string::npos) {
-    return def;
-  }
-  const auto c = b.find(':', i);
-  if (c == std::string::npos) {
-    return def;
-  }
-  if (b.find("true", c) < b.find("false", c) && b.find("true", c) < c + 12) {
-    return true;
-  }
-  if (b.find("false", c) < c + 12) {
-    return false;
-  }
-  return def;
-}
-
-uint64_t json_u64(const std::string& b, const char* key, uint64_t def) {
-  const std::string pat = std::string("\"") + key + "\"";
-  const auto i = b.find(pat);
-  if (i == std::string::npos) {
-    return def;
-  }
-  const auto c = b.find(':', i);
-  if (c == std::string::npos) {
-    return def;
-  }
-  return static_cast<uint64_t>(std::strtoull(b.c_str() + c + 1, nullptr, 10));
-}
-
-std::string json_str(const std::string& b, const char* key) {
-  const std::string pat = std::string("\"") + key + "\"";
-  const auto i = b.find(pat);
-  if (i == std::string::npos) {
-    return {};
-  }
-  const auto q1 = b.find('"', b.find(':', i) + 1);
-  if (q1 == std::string::npos) {
-    return {};
-  }
-  const auto q2 = b.find('"', q1 + 1);
-  if (q2 == std::string::npos) {
-    return {};
-  }
-  return b.substr(q1 + 1, q2 - q1 - 1);
-}
-
-cuas::Classification class_from_json(const std::string& body, uint8_t fallback) {
-  const auto name = json_str(body, "classification");
-  cuas::Classification c{};
-  if (!name.empty() && parse_operator_class(name, &c)) {
-    return c;
-  }
-  const auto n = json_u64(body, "classification", fallback);
-  return static_cast<cuas::Classification>(n);
-}
-
 }  // namespace
 
 GroundNode::GroundNode(const rclcpp::NodeOptions& options) : rclcpp::Node("ground_node", options) {
@@ -145,8 +88,10 @@ GroundNode::GroundNode(const rclcpp::NodeOptions& options) : rclcpp::Node("groun
   declare_parameter("radar_source", std::string("synthetic"));
   declare_parameter("asterix_port", 8600);
   declare_parameter("http_port", 8090);
+  declare_parameter("http_bind", std::string("127.0.0.1"));
   declare_parameter("site_clear", true);
   declare_parameter("ingest_mode", std::string("synthetic"));
+  declare_parameter("radar_udp_port", 45210);
   declare_parameter("inject_bird", false);
   declare_parameter("uas_sigma_m", 2.0);
   declare_parameter("target_n", 80.0);
@@ -182,9 +127,12 @@ GroundNode::GroundNode(const rclcpp::NodeOptions& options) : rclcpp::Node("groun
   station_.set_site_clear(get_parameter("site_clear").as_bool());
 
   const auto src = get_parameter("radar_source").as_string();
-  if (src == "asterix_stub") {
-    radar_ = std::make_unique<AsterixUdpStub>(
-        static_cast<uint16_t>(get_parameter("asterix_port").as_int()));
+  const auto ingest = get_parameter("ingest_mode").as_string();
+  const bool udp = src == "udp" || src == "asterix_stub" || ingest == "udp";
+  if (udp) {
+    const int port = ingest == "udp" ? get_parameter("radar_udp_port").as_int()
+                                     : get_parameter("asterix_port").as_int();
+    radar_ = std::make_unique<UdpRadarSource>(static_cast<uint16_t>(port));
   } else {
     SyntheticRadar::Config syn;
     syn.drone_n = get_parameter("target_n").as_double();
@@ -201,7 +149,7 @@ GroundNode::GroundNode(const rclcpp::NodeOptions& options) : rclcpp::Node("groun
     syn.bird_vd = get_parameter("bird_vd").as_double();
     radar_ = std::make_unique<SyntheticRadar>(syn);
   }
-  station_.set_radar_source_name(radar_->name());
+  station_.set_radar_source_name(udp ? "udp" : (ingest == "sil_radar" ? "sil_radar" : radar_->name()));
   site_lat_ = get_parameter("site_lat").as_double();
   site_lon_ = get_parameter("site_lon").as_double();
   site_ring_m_ = get_parameter("site_ring_m").as_double();
@@ -243,6 +191,7 @@ GroundNode::GroundNode(const rclcpp::NodeOptions& options) : rclcpp::Node("groun
       "/cuas/px4/ownship", qos, std::bind(&GroundNode::on_ownship, this, std::placeholders::_1));
 
   http_port_ = static_cast<uint16_t>(get_parameter("http_port").as_int());
+  http_bind_ = get_parameter("http_bind").as_string();
   if (http_port_ > 0) {
     http_fd_ = open_http();
   }
@@ -275,6 +224,11 @@ GroundNode::GroundNode(const rclcpp::NodeOptions& options) : rclcpp::Node("groun
 }
 
 GroundNode::~GroundNode() {
+  for (int fd : ws_fds_) {
+    if (fd >= 0) {
+      ::close(fd);
+    }
+  }
   if (http_fd_ >= 0) {
     ::close(http_fd_);
   }
@@ -320,10 +274,13 @@ void GroundNode::on_operator_topic(const cuas_msgs::msg::OperatorCommand::Shared
       station_.set_inhibit_latch(false);
       break;
     case 6:
-      // Fire is HITL-gated in handle_http; topic path is operator_command=6 only.
+      // Fire is HITL-gated in /api/fire (evaluate_fire); topic path is not a fire permit.
       break;
     case 7:
       station_.set_deadman(true, t);
+      break;
+    case 8:
+      station_.rtb(msg->note.empty() ? "operator RTB" : msg->note.c_str());
       break;
     default:
       break;
@@ -544,11 +501,39 @@ void GroundNode::tick() {
       m.age_since_plot_s = u->age_since_plot_s;
       m.time_sync_quality = u->time_sync_quality;
       m.engage_authorized = u->engage_authorized;
+      m.uplink_latency_ns = u->uplink_latency_ns;
       pub_trk_->publish(m);
     }
   }
 
   poll_http();
+  broadcast_ws();
+}
+
+CopLive GroundNode::cop_live() const {
+  CopLive L;
+  L.air_mode = air_mode_;
+  L.air_mode_name = air_mode_name_;
+  L.lock_quality = lock_quality_;
+  L.seeker_locked = seeker_locked_;
+  L.seeker_track_id = seeker_track_id_;
+  L.seeker_az_rad = seeker_az_;
+  L.seeker_el_rad = seeker_el_;
+  L.effector_arm = effector_arm_;
+  L.fire_ok = fire_ok_;
+  L.ownship_valid = ownship_valid_;
+  L.own_n = own_n_;
+  L.own_e = own_e_;
+  L.own_d = own_d_;
+  L.own_vn = own_vn_;
+  L.own_ve = own_ve_;
+  L.own_vd = own_vd_;
+  L.own_yaw = own_yaw_;
+  L.site_lat = site_lat_;
+  L.site_lon = site_lon_;
+  L.site_ring_m = site_ring_m_;
+  L.site_name = site_name_;
+  return L;
 }
 
 int GroundNode::open_http() {
@@ -562,214 +547,101 @@ int GroundNode::open_http() {
   ::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
   sockaddr_in addr{};
   addr.sin_family = AF_INET;
-  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
   addr.sin_port = htons(http_port_);
+  if (http_bind_ == "0.0.0.0" || http_bind_ == "*") {
+    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+  } else {
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  }
   if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0 || ::listen(fd, 8) < 0) {
-    RCLCPP_WARN(get_logger(), "ground HTTP bind :%u failed", http_port_);
+    RCLCPP_WARN(get_logger(), "ground HTTP bind %s:%u failed", http_bind_.c_str(), http_port_);
     ::close(fd);
     return -1;
   }
   return fd;
 }
 
+void GroundNode::broadcast_ws() {
+  if (ws_fds_.empty()) {
+    return;
+  }
+  const auto frame = ws_text_frame(encode_cop_json(station_, cop_live()));
+  std::vector<int> keep;
+  keep.reserve(ws_fds_.size());
+  for (int fd : ws_fds_) {
+    const ssize_t n = ::send(fd, frame.data(), frame.size(), MSG_NOSIGNAL);
+    if (n == static_cast<ssize_t>(frame.size())) {
+      keep.push_back(fd);
+    } else {
+      ::close(fd);
+    }
+  }
+  ws_fds_.swap(keep);
+}
+
 void GroundNode::poll_http() {
   if (http_fd_ < 0) {
     return;
   }
-  sockaddr_in from{};
-  socklen_t len = sizeof(from);
-  const int cfd = ::accept(http_fd_, reinterpret_cast<sockaddr*>(&from), &len);
-  if (cfd < 0) {
-    return;
+  for (;;) {
+    sockaddr_in from{};
+    socklen_t len = sizeof(from);
+    const int cfd = ::accept(http_fd_, reinterpret_cast<sockaddr*>(&from), &len);
+    if (cfd < 0) {
+      break;
+    }
+    const int flags = ::fcntl(cfd, F_GETFL, 0);
+    ::fcntl(cfd, F_SETFL, flags | O_NONBLOCK);
+    if (!handle_http(cfd)) {
+      ::close(cfd);
+    }
   }
-  handle_http(cfd);
-  ::close(cfd);
 }
 
-void GroundNode::handle_http(int fd) {
+bool GroundNode::handle_http(int fd) {
   char buf[4096];
   const ssize_t n = ::recv(fd, buf, sizeof(buf) - 1, 0);
   if (n <= 0) {
-    return;
+    return false;
   }
   buf[n] = 0;
-  const std::string req(buf, static_cast<size_t>(n));
-  const auto sp = req.find(' ');
-  const auto sp2 = req.find(' ', sp + 1);
-  const std::string method = req.substr(0, sp);
-  std::string path = (sp != std::string::npos && sp2 != std::string::npos)
-                         ? req.substr(sp + 1, sp2 - sp - 1)
-                         : "/";
-  const auto body_at = req.find("\r\n\r\n");
-  const std::string body = body_at == std::string::npos ? std::string() : req.substr(body_at + 4);
-
-  auto send = [&](int code, const std::string& json) {
-    std::ostringstream os;
-    os << "HTTP/1.0 " << code << (code == 200 ? " OK" : " ERR") << "\r\n"
-       << "Content-Type: application/json\r\n"
-       << "Access-Control-Allow-Origin: *\r\n"
-       << "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
-       << "Access-Control-Allow-Headers: Content-Type\r\n"
-       << "Content-Length: " << json.size() << "\r\n\r\n"
-       << json;
-    const auto s = os.str();
-    ::send(fd, s.data(), s.size(), 0);
-  };
-
-  if (method == "OPTIONS") {
-    send(200, "{}");
-    return;
+  CopRequest req;
+  if (!parse_http_request(std::string_view(buf, static_cast<size_t>(n)), &req)) {
+    return false;
   }
-
-  const double t = now().seconds();
-  if (method == "POST" && path == "/api/designate") {
-    const auto id = json_u64(body, "track_id", sil_track_id_);
-    const auto cls = class_from_json(body, 1);
-    const bool eng = json_bool(body, "engage_authorized", true);
-    const auto d = station_.designate(id, cls, eng, t);
-    if (d.accepted) {
-      publish_designation(d.designation);
+  CopLive live = cop_live();
+  const auto reply = dispatch_cop(station_, &live, req);
+  if (req.method == "POST" && req.path == "/api/designate") {
+    if (const auto d = station_.designation()) {
+      publish_designation(*d);
     }
-    send(d.accepted ? 200 : 400,
-         std::string("{\"accepted\":") + (d.accepted ? "true" : "false") + ",\"reason\":\"" +
-             d.reason + "\"}");
-    return;
   }
-  if (method == "POST" && path == "/api/arm") {
-    const auto id = json_u64(body, "track_id", sil_track_id_);
-    const auto d = station_.request_arm(id);
-    if (d.accepted && cli_arm_->wait_for_service(std::chrono::milliseconds(0))) {
+  if (req.method == "POST" && req.path == "/api/arm" && reply.code == 200) {
+    if (cli_arm_->wait_for_service(std::chrono::milliseconds(0))) {
       auto arm = std::make_shared<cuas_msgs::srv::RequestArmTakeoff::Request>();
-      arm->track_id = id;
+      arm->track_id = station_.designation() ? station_.designation()->track_id : sil_track_id_;
       cli_arm_->async_send_request(arm);
     }
-    send(d.accepted ? 200 : 400,
-         std::string("{\"accepted\":") + (d.accepted ? "true" : "false") + ",\"reason\":\"" +
-             d.reason + "\"}");
-    return;
   }
-  if (method == "POST" && path == "/api/abort") {
-    const auto note = json_str(body, "note");
-    station_.abort(note.empty() ? "HITL abort" : note.c_str());
-    send(200, "{\"accepted\":true,\"reason\":\"aborted\"}");
-    return;
-  }
-  if (method == "POST" && path == "/api/inhibit") {
-    if (body.find("people") != std::string::npos) {
-      station_.set_inhibit_people(json_bool(body, "people", true));
-    }
-    if (body.find("ground") != std::string::npos) {
-      station_.set_inhibit_ground(json_bool(body, "ground", false));
-    }
-    if (body.find("latch") != std::string::npos) {
-      station_.set_inhibit_latch(json_bool(body, "latch", true));
-    }
-    send(200, "{\"accepted\":true}");
-    return;
-  }
-  if (method == "POST" && path == "/api/classify") {
-    const auto id = json_u64(body, "track_id", 0);
-    const auto cls = class_from_json(body, 0);
-    const auto d = station_.set_operator_class(id, cls);
-    send(d.accepted ? 200 : 400,
-         std::string("{\"accepted\":") + (d.accepted ? "true" : "false") + ",\"reason\":\"" +
-             d.reason + "\",\"inhibit_people\":" + (d.inhibit_people ? "true" : "false") + "}");
-    return;
-  }
-  if (method == "POST" && path == "/api/deadman") {
-    station_.set_deadman(json_bool(body, "held", true), t);
-    send(200, "{\"accepted\":true}");
-    return;
-  }
-  if (method == "POST" && path == "/api/fire") {
-    const auto snap = station_.snapshot();
-    const bool drone = snap.operator_class == cuas::Classification::Uas;
-    const bool blocked = station_.fire_blocked() || !snap.designated || !snap.engage_authorized ||
-                         !snap.arm_requested || !drone || !seeker_locked_;
-    if (blocked) {
-      send(400, "{\"accepted\":false,\"ok\":false,\"reason\":\"fire inhibited\"}");
-      return;
-    }
+  if (req.method == "POST" && req.path == "/api/fire" && reply.code == 200) {
     cuas_msgs::msg::OperatorCommand op;
     op.header.stamp = now();
     op.command = static_cast<uint8_t>(HitlCommand::Fire);
-    op.track_id = snap.designated_track_id;
+    if (const auto d = station_.designation()) {
+      op.track_id = d->track_id;
+    }
     op.note = "HITL fire net/inert";
     pub_op_->publish(op);
-    send(200, "{\"accepted\":true,\"ok\":true,\"reason\":\"fire (net/inert)\"}");
-    return;
+    std::string unused;
+    station_.take_pending_command(&unused);
   }
-
-  const auto snap = station_.snapshot();
-  std::ostringstream js;
-  js << "{\"designated\":" << (snap.designated ? "true" : "false")
-     << ",\"track_id\":" << snap.designated_track_id
-     << ",\"designation_seq\":" << snap.designation_seq
-     << ",\"engage_authorized\":" << (snap.engage_authorized ? "true" : "false")
-     << ",\"abort_latched\":" << (snap.abort_latched ? "true" : "false")
-     << ",\"inhibit_people\":" << (snap.inhibit_people ? "true" : "false")
-     << ",\"inhibit_ground\":" << (snap.inhibit_ground ? "true" : "false")
-     << ",\"inhibit_latched\":" << (snap.inhibit_latched ? "true" : "false")
-     << ",\"site_clear\":" << (snap.site_clear ? "true" : "false")
-     << ",\"deadman_ok\":" << (snap.deadman_ok ? "true" : "false")
-     << ",\"arm_requested\":" << (snap.arm_requested ? "true" : "false")
-     << ",\"classification\":\"" << operator_class_name(snap.operator_class) << "\""
-     << ",\"radar_source\":\"" << snap.radar_source << "\""
-     << ",\"air_mode\":\"" << air_mode_name_ << "\""
-     << ",\"air_mode_id\":" << static_cast<int>(air_mode_)
-     << ",\"lock_quality\":" << lock_quality_
-     << ",\"seeker_locked\":" << (seeker_locked_ ? "true" : "false")
-     << ",\"seeker_track_id\":" << seeker_track_id_
-     << ",\"seeker_az_rad\":" << seeker_az_ << ",\"seeker_el_rad\":" << seeker_el_
-     << ",\"abort_note\":\"" << snap.abort_note << "\""
-     << ",\"legal_banner\":\"NET/INERT — no EMP/HPM\""
-     << ",\"fire_ok\":" << (fire_ok_ ? "true" : "false")
-     << ",\"fire_blocked\":" << (station_.fire_blocked() ? "true" : "false")
-     << ",\"effector_arm\":" << (effector_arm_ ? "true" : "false")
-     << ",\"site\":{\"lat\":" << site_lat_ << ",\"lon\":" << site_lon_
-     << ",\"name\":\"" << site_name_ << "\",\"ring_m\":" << site_ring_m_ << "}"
-     << ",\"ownship\":{\"valid\":" << (ownship_valid_ ? "true" : "false")
-     << ",\"n\":" << own_n_ << ",\"e\":" << own_e_ << ",\"d\":" << own_d_
-     << ",\"vn\":" << own_vn_ << ",\"ve\":" << own_ve_ << ",\"vd\":" << own_vd_
-     << ",\"yaw\":" << own_yaw_ << "}"
-     << ",\"tracks\":[";
-  bool first = true;
-  for (const auto& tr : snap.tracks) {
-    if (!first) {
-      js << ",";
-    }
-    first = false;
-    js << "{\"track_id\":" << tr.plot.track_id << ",\"class\":\""
-       << operator_class_name(tr.operator_class) << "\",\"radar_class\":\""
-       << operator_class_name(tr.plot.class_hint) << "\",\"snr_db\":" << tr.plot.snr_db
-       << ",\"designated\":" << (tr.designated ? "true" : "false") << ",\"n\":" << tr.plot.state.p.x()
-       << ",\"e\":" << tr.plot.state.p.y() << ",\"d\":" << tr.plot.state.p.z()
-       << ",\"vn\":" << tr.plot.state.v.x() << ",\"ve\":" << tr.plot.state.v.y()
-       << ",\"vd\":" << tr.plot.state.v.z() << "}";
+  const auto wire = http_response(reply);
+  ::send(fd, wire.data(), wire.size(), MSG_NOSIGNAL);
+  if (reply.keep_ws) {
+    ws_fds_.push_back(fd);
+    return true;
   }
-  const double e1n = ownship_valid_ ? own_n_ : 2.0;
-  const double e1e = ownship_valid_ ? own_e_ : -8.0;
-  const double e1d = ownship_valid_ ? own_d_ : -2.0;
-  const double e1vn = ownship_valid_ ? own_vn_ : 0.0;
-  const double e1ve = ownship_valid_ ? own_ve_ : 0.0;
-  const double e1hdg = (std::abs(e1vn) < 1e-6 && std::abs(e1ve) < 1e-6)
-                           ? 0.0
-                           : std::atan2(e1ve, e1vn) * 180.0 / 3.141592653589793;
-  const double e1spd = std::hypot(e1vn, e1ve) * 3.6;
-  const char* e1st = snap.abort_latched ? "abort" : snap.arm_requested ? "enroute" : "standby";
-  js << "],\"assets\":["
-     << "{\"id\":\"eagle-1\",\"callsign\":\"EAGLE-1\",\"kind\":\"striker\",\"status\":\"" << e1st
-     << "\",\"n\":" << e1n << ",\"e\":" << e1e << ",\"d\":" << e1d << ",\"heading\":" << e1hdg
-     << ",\"speed_kmh\":" << e1spd << ",\"alt_m\":" << std::max(0.0, -e1d)
-     << ",\"link_pct\":94"
-     << (snap.designated ? ",\"assigned_track_id\":" + std::to_string(snap.designated_track_id) : "")
-     << "},"
-     << "{\"id\":\"eagle-2\",\"callsign\":\"EAGLE-2\",\"kind\":\"striker\",\"status\":\"standby\""
-     << ",\"n\":-18,\"e\":12,\"d\":-2,\"heading\":40,\"speed_kmh\":0,\"alt_m\":2,\"link_pct\":91},"
-     << "{\"id\":\"scout-1\",\"callsign\":\"SCOUT-1\",\"kind\":\"scout\",\"status\":\"overwatch\""
-     << ",\"n\":28,\"e\":-24,\"d\":-160,\"heading\":200,\"speed_kmh\":55,\"alt_m\":160,\"link_pct\":86}"
-     << "]}";
-  send(200, js.str());
+  return false;
 }
 
 }  // namespace cuas_ground

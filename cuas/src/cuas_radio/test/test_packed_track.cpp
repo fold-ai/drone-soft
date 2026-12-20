@@ -80,6 +80,17 @@ TEST(PackedTrack, EngageAuthorizedFlag) {
   EXPECT_TRUE(out.engage_authorized);
 }
 
+TEST(PackedCommand, RtbRoundTrip) {
+  cuas_radio::PackedOperatorCommand p;
+  p.command = 8;
+  p.track_id = 42;
+  uint8_t cmd = 0;
+  uint64_t id = 0;
+  ASSERT_TRUE(cuas_radio::unpack_op(p, &cmd, &id));
+  EXPECT_EQ(cmd, 8);
+  EXPECT_EQ(id, 42u);
+}
+
 TEST(PackedCommand, AbortRoundTrip) {
   cuas_radio::PackedOperatorCommand p;
   p.command = 3;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "cuas_ground/cop_api.hpp"
 #include "cuas_ground/radar_source.hpp"
 #include "cuas_ground/station.hpp"
 
@@ -21,6 +22,8 @@
 
 #include <memory>
 #include <mutex>
+#include <string>
+#include <vector>
 
 namespace cuas_ground {
 
@@ -46,7 +49,9 @@ class GroundNode : public rclcpp::Node {
   void publish_hitl_outputs();
   void poll_http();
   int open_http();
-  void handle_http(int fd);
+  bool handle_http(int fd);
+  CopLive cop_live() const;
+  void broadcast_ws();
 
   GroundStation station_;
   std::unique_ptr<RadarSource> radar_;
@@ -66,6 +71,8 @@ class GroundNode : public rclcpp::Node {
   uint64_t sil_track_id_{42};
   int http_fd_{-1};
   uint16_t http_port_{0};
+  std::string http_bind_{"127.0.0.1"};
+  std::vector<int> ws_fds_;
 
   uint8_t air_mode_{0};
   std::string air_mode_name_{"IDLE"};

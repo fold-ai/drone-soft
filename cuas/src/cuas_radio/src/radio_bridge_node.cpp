@@ -170,12 +170,18 @@ void RadioBridgeNode::poll_rx() {
     }
     have_track_seq_ = true;
     last_track_seq_ = u.seq;
+    u.t_receive_s = now().seconds();
+    if (u.t_sent_s > 0.0 && u.t_receive_s >= u.t_sent_s) {
+      u.uplink_latency_ns = static_cast<uint64_t>((u.t_receive_s - u.t_sent_s) * 1e9);
+    }
     cuas_msgs::msg::TrackUpdate m;
     m.header.stamp = now();
     m.track_id = u.track_id;
     m.seq = u.seq;
     m.t_valid = cuas_onboard::s_to_stamp(u.t_valid_s);
     m.t_sent = cuas_onboard::s_to_stamp(u.t_sent_s);
+    m.t_receive = cuas_onboard::s_to_stamp(u.t_receive_s);
+    m.uplink_latency_ns = u.uplink_latency_ns;
     m.state.position = {u.state.p.x(), u.state.p.y(), u.state.p.z()};
     m.state.velocity = {u.state.v.x(), u.state.v.y(), u.state.v.z()};
     m.state.acceleration = {u.state.a.x(), u.state.a.y(), u.state.a.z()};

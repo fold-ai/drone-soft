@@ -53,4 +53,9 @@ RadarPlot SilRadar::inject_bird(const cuas::KinematicState& truth, double t_vali
                 cfg_.bird_sigma_m, cfg_.bird_snr_db);
 }
 
+RadarPlot SilRadar::inject_person(const cuas::KinematicState& truth, double t_valid_s, uint32_t seq) {
+  return sample(truth, t_valid_s, seq, cfg_.person_track_id, cuas::Classification::Person,
+                cfg_.person_sigma_m, cfg_.person_snr_db);
+}
+
 }  // namespace cuas_ground

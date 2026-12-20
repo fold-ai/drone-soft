@@ -13,6 +13,8 @@ export interface Track {
   vn?: number;
   ve?: number;
   vd?: number;
+  quality?: string;
+  age_s?: number;
 }
 
 export interface Asset {

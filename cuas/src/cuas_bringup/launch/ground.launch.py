@@ -1,6 +1,7 @@
-"""Ground station only: synthetic (or ASTERIX stub) radar, HITL, packed UDP TX.
+"""Ground station: configurable radar ingest, HITL, packed UDP TX.
 
-ROS 2 / Cyclone stays on the LAN. TrackUpdate + abort ride packed UDP to the air radio.
+ROS 2 / Cyclone stays on the LAN. TrackUpdate + abort/RTB ride packed UDP to the air radio.
+ingest_mode: synthetic (default) | sil_radar | udp (JSON or ASTERIX CAT 048/062).
 """
 
 from launch import LaunchDescription
@@ -18,6 +19,7 @@ def generate_launch_description() -> LaunchDescription:
     return LaunchDescription(
         [
             DeclareLaunchArgument("radar_source", default_value="synthetic"),
+            DeclareLaunchArgument("ingest_mode", default_value="synthetic"),
             DeclareLaunchArgument("auto_designate", default_value="false"),
             DeclareLaunchArgument("auto_arm", default_value="false"),
             DeclareLaunchArgument("dest_host", default_value="127.0.0.1"),
@@ -31,8 +33,11 @@ def generate_launch_description() -> LaunchDescription:
                         "auto_designate": auto_designate,
                         "auto_arm": auto_arm,
                         "radar_source": radar_source,
+                        "ingest_mode": LaunchConfiguration("ingest_mode"),
                         "http_port": 8090,
+                        "http_bind": "127.0.0.1",
                         "asterix_port": 8600,
+                        "radar_udp_port": 45210,
                         "rate_hz": 20.0,
                         "site_clear": True,
                     }

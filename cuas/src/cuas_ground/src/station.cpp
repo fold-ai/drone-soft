@@ -2,9 +2,15 @@
 
 #include "cuas_core/kinematics.hpp"
 
+#include <algorithm>
+
 namespace cuas_ground {
 
-GroundStation::GroundStation(Config cfg) : cfg_(cfg), hitl_(cfg.deadman_timeout_s) {}
+GroundStation::GroundStation(Config cfg) : cfg_(cfg), hitl_(cfg.deadman_timeout_s) {
+  TrackerConfig tc;
+  tc.confirm_hits = 1;  // COP Tracks list is live on the first scan
+  tracker_ = GroundTracker(tc);
+}
 
 OperatorTrack* GroundStation::mutable_track(uint64_t id) {
   auto it = tracks_.find(id);
@@ -16,21 +22,46 @@ const OperatorTrack* GroundStation::track(uint64_t id) const {
   return it == tracks_.end() ? nullptr : &it->second;
 }
 
-void GroundStation::ingest_plots(const std::vector<StationPlot>& plots, double /*t_now*/) {
-  for (const auto& p : plots) {
-    if (p.track_id == 0) {
-      continue;
+void GroundStation::ingest_plots(const std::vector<StationPlot>& plots, double t_now) {
+  last_tick_s_ = t_now;
+  tracker_.ingest_station_batch(plots, t_now);
+  std::unordered_map<uint64_t, OperatorTrack> next;
+  for (const auto& ft : tracker_.tracks()) {
+    OperatorTrack t;
+    const auto it = tracks_.find(ft.track_id);
+    if (it != tracks_.end()) {
+      t = it->second;
     }
-    auto& t = tracks_[p.track_id];
-    t.plot = p;
+    t.plot.track_id = ft.track_id;
+    t.plot.t_valid_s = ft.t_valid_s;
+    t.plot.state = ft.state;
+    t.plot.covariance = ft.covariance;
+    t.plot.class_hint = ft.classification;
+    t.plot.quality = ft.quality;
+    t.plot.snr_db = ft.snr_db;
+    t.plot.age_since_plot_s = ft.age_since_plot_s;
+    t.plot.plot_seq = ft.plot_seq;
     if (!t.operator_class_set) {
-      t.operator_class = p.class_hint;
+      t.operator_class = ft.classification;
     }
     if (t.designated && designation_) {
-      designation_->last_state = p.state;
-      designation_->covariance = p.covariance;
+      designation_->last_state = ft.state;
+      designation_->covariance = ft.covariance;
+    }
+    next[ft.track_id] = t;
+  }
+  // Keep a designated track through a short radar hole so abort/coast stays operator-visible.
+  if (designation_) {
+    const auto dit = tracks_.find(designation_->track_id);
+    if (dit != tracks_.end() && next.find(designation_->track_id) == next.end()) {
+      auto kept = dit->second;
+      kept.plot.quality = cuas::TrackQuality::Coasting;
+      kept.plot.age_since_plot_s =
+          static_cast<float>(std::max(0.0, t_now - kept.plot.t_valid_s));
+      next[designation_->track_id] = kept;
     }
   }
+  tracks_.swap(next);
 }
 
 GroundStation::ClassDecision GroundStation::set_operator_class(uint64_t track_id,
@@ -132,6 +163,10 @@ cuas::ArmDecision GroundStation::request_arm(uint64_t track_id) {
 
 void GroundStation::abort(const char* note) { hitl_.abort(note); }
 
+void GroundStation::rtb(const char* note) { hitl_.rtb(note); }
+
+void GroundStation::note_fire() { hitl_.note_fire(); }
+
 void GroundStation::set_inhibit_people(bool v) { hitl_.set_inhibit_people(v); }
 
 void GroundStation::set_inhibit_ground(bool v) { hitl_.set_inhibit_ground(v); }
@@ -142,7 +177,11 @@ void GroundStation::set_site_clear(bool v) { hitl_.set_site_clear(v); }
 
 void GroundStation::set_deadman(bool held, double t_now) { hitl_.set_deadman(held, t_now); }
 
-void GroundStation::tick(double t_now) { hitl_.tick(t_now); }
+void GroundStation::tick(double t_now) {
+  last_tick_s_ = t_now;
+  tracker_.tick(t_now);
+  hitl_.tick(t_now);
+}
 
 std::optional<cuas::TrackUpdate> GroundStation::make_uplink(double t_now) {
   if (hitl_.state().abort_latched) {
@@ -158,19 +197,21 @@ std::optional<cuas::TrackUpdate> GroundStation::make_uplink(double t_now) {
   cuas::TrackUpdate u;
   u.track_id = designation_->track_id;
   u.seq = ++uplink_seq_;
-  const double latency = 0.04;
-  u.t_valid_s = t_now - latency;
-  u.t_sent_s = t_now - 0.01;
+  // t_valid is last filter/plot time. Interceptor predicts to t_now — never "latest as now".
+  u.t_valid_s = t->plot.t_valid_s > 0.0 ? t->plot.t_valid_s : t_now;
+  u.t_sent_s = t_now;
+  u.uplink_latency_ns = 0;
   u.frame = designation_->frame;
-  u.state = cuas::cv_predict(t->plot.state, -latency);
+  u.state = t->plot.state;
   u.covariance = t->plot.covariance;
   u.quality = t->plot.quality;
   u.classification = designation_->classification;
   u.snr_db = t->plot.snr_db;
-  u.age_since_plot_s = t->plot.age_since_plot_s;
+  u.age_since_plot_s = static_cast<float>(std::max(0.0, t_now - u.t_valid_s));
   u.time_sync_quality = cfg_.time_sync_quality;
   u.engage_authorized = designation_->engage_authorized && !hitl_.state().abort_latched &&
-                        !hitl_.state().inhibit_people && !hitl_.state().inhibit_latched;
+                        !hitl_.state().inhibit_people && !hitl_.state().inhibit_latched &&
+                        t->plot.quality != cuas::TrackQuality::Lost;
   return u;
 }
 
@@ -190,6 +231,7 @@ StationSnapshot GroundStation::snapshot() const {
   s.site_clear = hitl_.state().site_clear;
   s.deadman_ok = hitl_.state().deadman_ok;
   s.arm_requested = hitl_.state().arm_requested;
+  s.rtb_latched = hitl_.state().rtb_latched;
   s.radar_source = radar_source_name_;
   s.radar_track_count = static_cast<uint8_t>(tracks_.size());
   s.abort_note = hitl_.state().abort_note;

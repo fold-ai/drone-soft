@@ -13,14 +13,16 @@ enum class HitlCommand : uint8_t {
   Abort = 3,
   Inhibit = 4,
   ClearInhibit = 5,
-  Fire = 6,      // not issued from Foxglove; web shell only if effector window open
+  Fire = 6,      // HITL-gated; net/inert only — never EMP/HPM
   Watchdog = 7,  // 5 Hz dead-man
+  Rtb = 8,       // return-to-base; same safing as abort, Mode::Rtb on air
 };
 
 struct HitlState {
   bool designated = false;
   bool arm_requested = false;
   bool abort_latched = false;
+  bool rtb_latched = false;
   bool inhibit_latched = false;
   bool inhibit_people = false;
   bool inhibit_ground = false;
@@ -51,6 +53,19 @@ class HitlController {
     s_.pending_note = s_.abort_note;
     s_.deadman_held = false;
     s_.deadman_ok = false;
+  }
+
+  /// RTB: abort-equivalent safing plus OperatorCommand=8 for the air radio.
+  void rtb(const char* note) {
+    abort(note ? note : "operator RTB");
+    s_.rtb_latched = true;
+    s_.pending_command = static_cast<uint8_t>(HitlCommand::Rtb);
+    s_.pending_note = s_.abort_note;
+  }
+
+  void note_fire() {
+    s_.pending_command = static_cast<uint8_t>(HitlCommand::Fire);
+    s_.pending_note = "HITL fire net/inert";
   }
 
   void set_inhibit_people(bool v) {

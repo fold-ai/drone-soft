@@ -11,7 +11,7 @@ bool inhibit_ground
 bool site_clear
 bool deadman_ok
 uint8 operator_class         # class of designated / selected track
-string radar_source          # synthetic | asterix_stub
+string radar_source          # synthetic | udp | sil_radar
 uint8 radar_track_count
 uint8 air_mode               # MissionMode.mode (0 IDLE …)
 string air_mode_name

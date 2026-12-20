@@ -1,0 +1,155 @@
+#include "cuas_ground/cop_api.hpp"
+#include "cuas_ground/radar_source.hpp"
+#include "cuas_ground/station.hpp"
+
+#include <gtest/gtest.h>
+
+using namespace cuas;
+using namespace cuas_ground;
+
+static void seed(GroundStation* st, double t = 1.0) {
+  SyntheticRadar radar;
+  st->ingest_plots(radar.poll(t), t);
+}
+
+TEST(FireGate, RequiresDesignationDeadmanArmLock) {
+  GroundStation st;
+  seed(&st);
+  CopLive live;
+  live.seeker_locked = true;
+  live.seeker_track_id = 42;
+
+  auto d = evaluate_fire(st, live);
+  EXPECT_FALSE(d.accepted);
+  EXPECT_NE(d.reason.find("Designation"), std::string::npos);
+
+  ASSERT_TRUE(st.designate(42, Classification::Uas, true, 1.0).accepted);
+  d = evaluate_fire(st, live);
+  EXPECT_FALSE(d.accepted);
+  EXPECT_NE(d.reason.find("dead-man"), std::string::npos);
+
+  st.set_deadman(true, 1.0);
+  st.tick(1.05);
+  d = evaluate_fire(st, live);
+  EXPECT_FALSE(d.accepted);
+  EXPECT_NE(d.reason.find("arm"), std::string::npos);
+
+  ASSERT_TRUE(st.request_arm(42).accepted);
+  live.seeker_locked = false;
+  d = evaluate_fire(st, live);
+  EXPECT_FALSE(d.accepted);
+  EXPECT_NE(d.reason.find("lock"), std::string::npos);
+
+  live.seeker_locked = true;
+  d = evaluate_fire(st, live);
+  EXPECT_TRUE(d.accepted);
+}
+
+TEST(FireGate, BirdAndPersonNeverFire) {
+  GroundStation st;
+  seed(&st);
+  CopLive live;
+  live.seeker_locked = true;
+  EXPECT_FALSE(st.designate(7, Classification::Bird, true, 1.0).accepted);
+  EXPECT_FALSE(st.designate(99, Classification::Person, true, 1.0).accepted);
+  EXPECT_TRUE(st.hitl().inhibit_people);
+  st.set_inhibit_latch(false);
+
+  ASSERT_TRUE(st.designate(42, Classification::Uas, true, 1.0).accepted);
+  st.set_deadman(true, 1.0);
+  st.request_arm(42);
+  live.seeker_track_id = 42;
+  EXPECT_TRUE(evaluate_fire(st, live).accepted);
+  st.set_operator_class(42, Classification::Bird);
+  EXPECT_FALSE(evaluate_fire(st, live).accepted);
+}
+
+TEST(CopApi, StatusJsonHasTracksOwnshipLegalBanner) {
+  GroundStation st;
+  seed(&st);
+  ASSERT_TRUE(st.designate(42, Classification::Uas, true, 1.0).accepted);
+  st.set_deadman(true, 1.0);
+  CopLive live;
+  live.air_mode_name = "MIDCOURSE";
+  live.air_mode = 2;
+  live.ownship_valid = true;
+  live.own_n = 10;
+  live.own_e = 1;
+  live.own_d = -40;
+  const auto js = encode_cop_json(st, live);
+  EXPECT_NE(js.find("\"legal_banner\":\"NET/INERT — no EMP/HPM\""), std::string::npos);
+  EXPECT_NE(js.find("\"air_mode\":\"MIDCOURSE\""), std::string::npos);
+  EXPECT_NE(js.find("\"track_id\":42"), std::string::npos);
+  EXPECT_NE(js.find("EAGLE-1"), std::string::npos);
+  EXPECT_NE(js.find("SCOUT-1"), std::string::npos);
+  EXPECT_NE(js.find("\"class\":\"drone\""), std::string::npos);
+  EXPECT_NE(js.find("\"class\":\"bird\""), std::string::npos);
+  EXPECT_NE(js.find("\"ownship\":{\"valid\":true"), std::string::npos);
+  EXPECT_EQ(js.find("EMP coil"), std::string::npos);
+  EXPECT_EQ(js.find("HPM waveform"), std::string::npos);
+}
+
+TEST(CopApi, HttpDispatchFireAndAbort) {
+  GroundStation st;
+  seed(&st);
+  CopLive live;
+  CopRequest req;
+  req.method = "POST";
+  req.path = "/api/designate";
+  req.body = R"({"track_id":42,"classification":"drone","engage_authorized":true})";
+  auto r = dispatch_cop(st, &live, req);
+  EXPECT_EQ(r.code, 200);
+
+  req.path = "/api/fire";
+  req.body = "{}";
+  r = dispatch_cop(st, &live, req);
+  EXPECT_EQ(r.code, 400);
+  EXPECT_NE(r.body.find("dead-man"), std::string::npos);
+
+  req.path = "/api/deadman";
+  req.body = R"({"held":true})";
+  r = dispatch_cop(st, &live, req);
+  EXPECT_EQ(r.code, 200);
+  st.tick(1.05);
+  ASSERT_TRUE(st.request_arm(42).accepted);
+  live.seeker_locked = true;
+  live.seeker_track_id = 42;
+
+  req.path = "/api/fire";
+  req.body = "{}";
+  r = dispatch_cop(st, &live, req);
+  EXPECT_EQ(r.code, 200);
+  EXPECT_NE(r.body.find("net/inert"), std::string::npos);
+  std::string note;
+  EXPECT_EQ(st.take_pending_command(&note), static_cast<uint8_t>(HitlCommand::Fire));
+
+  req.path = "/api/abort";
+  r = dispatch_cop(st, &live, req);
+  EXPECT_EQ(r.code, 200);
+  EXPECT_TRUE(st.hitl().abort_latched);
+}
+
+TEST(CopApi, RtbCommandIsEight) {
+  GroundStation st;
+  seed(&st);
+  st.rtb("RTB");
+  EXPECT_TRUE(st.hitl().rtb_latched);
+  EXPECT_TRUE(st.hitl().abort_latched);
+  EXPECT_FALSE(st.make_uplink(1.0).has_value());
+  std::string note;
+  EXPECT_EQ(st.take_pending_command(&note), static_cast<uint8_t>(HitlCommand::Rtb));
+}
+
+TEST(CopApi, WsAcceptKeyRfc6455) {
+  // RFC 6455 example: key dGhlIHNhbXBsZSBub25jZQ== → s3pPLMBiTxaQ9kYGzzhZRbK+xOo=
+  EXPECT_EQ(ws_accept_key("dGhlIHNhbXBsZSBub25jZQ=="), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
+  const auto frame = ws_text_frame("{\"ok\":true}");
+  EXPECT_EQ(static_cast<unsigned char>(frame[0]), 0x81);
+}
+
+TEST(CopApi, ParseGetStatus) {
+  CopRequest req;
+  ASSERT_TRUE(parse_http_request("GET /api/status HTTP/1.1\r\nHost: x\r\n\r\n", &req));
+  EXPECT_EQ(req.method, "GET");
+  EXPECT_EQ(req.path, "/api/status");
+}

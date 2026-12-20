@@ -1,4 +1,6 @@
+#include "cuas_ground/asterix.hpp"
 #include "cuas_ground/designation_gate.hpp"
+#include "cuas_ground/radar_plot.hpp"
 #include "cuas_ground/radar_source.hpp"
 #include "cuas_ground/station.hpp"
 
@@ -90,7 +92,9 @@ TEST(DesignationGate, UplinkOnlyAfterDesignate) {
   EXPECT_EQ(u->track_id, 42u);
   EXPECT_EQ(u->classification, Classification::Uas);
   EXPECT_TRUE(u->engage_authorized);
-  EXPECT_NEAR(u->t_valid_s, 1.05 - 0.04, 1e-9);
+  EXPECT_NEAR(u->t_valid_s, 1.0 - 0.04, 1e-3);  // last plot time, not t_now
+  EXPECT_NEAR(u->t_sent_s, 1.05, 1e-9);
+  EXPECT_LT(u->t_valid_s, u->t_sent_s);
 }
 
 TEST(SyntheticRadar, HonorsE2eCloseInStartPose) {
@@ -173,7 +177,24 @@ TEST(DesignationGate, Asterix048DoesNotInventPlots) {
   uint8_t cat048[8] = {kAsterixCat048, 0, 8, 0, 0, 0, 0, 0};
   const auto plots = dec.decode(cat048, sizeof(cat048));
   EXPECT_TRUE(plots.empty());
-  EXPECT_NE(dec.last_error().find("not implemented"), std::string::npos);
+  EXPECT_FALSE(dec.last_error().empty());
+}
+
+TEST(DesignationGate, Asterix062DecoderFeedsStationPlot) {
+  RadarPlot p;
+  p.track_id = 42;
+  p.t_valid_s = 3.0;
+  p.p_ned = {40.0, 1.0, -12.0};
+  p.cartesian_valid = true;
+  p.v_ned = {-5.0, 0.0, 0.0};
+  p.velocity_valid = true;
+  p.classification = Classification::Uas;
+  const auto bytes = encode_cat062(p);
+  AsterixDecoder dec;
+  const auto out = dec.decode(bytes.data(), bytes.size());
+  ASSERT_EQ(out.size(), 1u);
+  EXPECT_EQ(out[0].track_id, 42u);
+  EXPECT_NEAR(out[0].state.p.x(), 40.0, 1.0);
 }
 
 TEST(DesignationGate, LabAsterixInjectsPlot) {

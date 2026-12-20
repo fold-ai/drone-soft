@@ -1,9 +1,10 @@
 #pragma once
 
-// Ground radar ingest. v1 SIL is synthetic plots at 20 Hz.
-// Live ASTERIX CAT-048/062 is a stub interface (decode refuses EUROCONTROL cats).
+// Ground radar ingest. SIL is synthetic plots at 20 Hz.
+// Live: ASTERIX CAT-048/062 or JSON plots on UDP (see radar_ingest.hpp).
 
 #include "cuas_core/types.hpp"
+#include "cuas_ground/radar_plot.hpp"
 
 #include <cstdint>
 #include <string>
@@ -126,21 +127,33 @@ class AsterixDecoder {
   std::string last_error_;
 };
 
-/// UDP listener for ASTERIX. v1: lab CAT accepted; CAT-048/062 not ingested.
+/// UDP listener for ASTERIX CAT-048/062, lab CAT, or JSON plots.
 class AsterixUdpStub final : public RadarSource {
  public:
   explicit AsterixUdpStub(uint16_t bind_port = 8600);
   ~AsterixUdpStub() override;
   std::vector<StationPlot> poll(double t_now) override;
-  const char* name() const override { return "asterix_stub"; }
+  const char* name() const override { return "udp"; }
   const std::string& last_error() const { return decoder_.last_error(); }
 
   /// Inject a datagram without a socket (unit tests).
-  std::vector<StationPlot> inject(const uint8_t* data, size_t n);
+  std::vector<StationPlot> inject(const uint8_t* data, size_t n, double t_now = 0.0);
 
  private:
   int fd_ = -1;
   AsterixDecoder decoder_;
+};
+
+/// Configurable live source: JSON or CAT 048/062 datagrams on `radar_udp_port`.
+class UdpRadarSource final : public RadarSource {
+ public:
+  explicit UdpRadarSource(uint16_t bind_port = kAsterixUdpPort);
+  ~UdpRadarSource() override;
+  std::vector<StationPlot> poll(double t_now) override;
+  const char* name() const override { return "udp"; }
+
+ private:
+  AsterixUdpStub inner_;
 };
 
 }  // namespace cuas_ground

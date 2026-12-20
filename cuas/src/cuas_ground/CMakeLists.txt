@@ -32,12 +32,15 @@ add_library(cuas_ground_logic
   src/designation_gate.cpp
   src/radar_source.cpp
   src/station.cpp
+  src/imm_ekf.cpp
+  src/tracker.cpp
+  src/cop_api.cpp
 )
 target_include_directories(cuas_ground_logic PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>
 )
-target_link_libraries(cuas_ground_logic PUBLIC cuas_core::cuas_core)
+target_link_libraries(cuas_ground_logic PUBLIC cuas_core::cuas_core cuas_ground_ingest)
 
 add_library(cuas_ground_lib src/ground_node.cpp)
 target_include_directories(cuas_ground_lib PUBLIC
@@ -66,6 +69,10 @@ if(BUILD_TESTING)
   target_link_libraries(test_abort cuas_ground_logic)
   ament_add_gtest(test_radar_ingest test/test_radar_ingest.cpp)
   target_link_libraries(test_radar_ingest cuas_ground_ingest)
+  ament_add_gtest(test_imm_tracker test/test_imm_tracker.cpp)
+  target_link_libraries(test_imm_tracker cuas_ground_logic)
+  ament_add_gtest(test_cop_api test/test_cop_api.cpp)
+  target_link_libraries(test_cop_api cuas_ground_logic)
 endif()
 
 ament_package()

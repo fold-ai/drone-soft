@@ -1,0 +1,213 @@
+#include "cuas_ground/asterix.hpp"
+#include "cuas_ground/imm_ekf.hpp"
+#include "cuas_ground/json_plots.hpp"
+#include "cuas_ground/radar_ingest.hpp"
+#include "cuas_ground/sil_radar.hpp"
+#include "cuas_ground/station.hpp"
+#include "cuas_ground/tracker.hpp"
+
+#include "cuas_core/kinematics.hpp"
+
+#include <cmath>
+#include <gtest/gtest.h>
+#include <string>
+#include <vector>
+
+using namespace cuas;
+using namespace cuas_ground;
+
+TEST(ImmEkf, TracksConstantVelocity) {
+  ImmEkf f;
+  Vec3 p{80.0, 2.0, -20.0};
+  Vec3 v{-12.0, 0.4, 0.0};
+  f.init(p, v, 0.0, 2.0);
+  for (int i = 1; i <= 20; ++i) {
+    const double t = 0.1 * i;
+    const Vec3 z = p + v * t;
+    ASSERT_TRUE(f.update_p(z, 1.5, t));
+  }
+  const auto o = f.output();
+  ASSERT_TRUE(o.valid);
+  EXPECT_NEAR(o.state.v.x(), -12.0, 2.5);
+  EXPECT_NEAR(o.state.p.x(), 80.0 + v.x() * 2.0, 4.0);
+  EXPECT_GT(o.mu[0] + o.mu[1] + o.mu[2], 0.99);
+}
+
+TEST(ImmEkf, DartRaisesCaProbability) {
+  ImmEkf f;
+  Vec3 p{40.0, 0.0, -15.0};
+  Vec3 v{2.0, 0.0, 0.0};
+  f.init(p, v, 0.0, 1.5);
+  for (int i = 1; i <= 8; ++i) {
+    const double t = 0.1 * i;
+    f.update_p(p + v * t, 1.0, t);
+  }
+  const double mu_ca_cruise = f.output().mu[1];
+  Vec3 a{8.0, 0.0, 0.0};
+  for (int i = 9; i <= 18; ++i) {
+    const double t = 0.1 * i;
+    const double tc = t - 0.8;
+    const Vec3 z = p + v * t + 0.5 * a * tc * tc;
+    f.update_p(z, 1.0, t);
+  }
+  EXPECT_GT(f.output().mu[1], mu_ca_cruise);
+}
+
+TEST(Classify, PersonBirdUas) {
+  KinematicState person;
+  person.p = {30.0, -10.0, -1.0};
+  person.v = {0.4, 0.1, 0.0};
+  EXPECT_EQ(classify_kinematics(person, 6.f, Classification::Unknown), Classification::Person);
+
+  KinematicState hover;
+  hover.p = {50.0, 0.0, -18.0};
+  hover.v = {0.2, 0.1, 0.0};
+  EXPECT_EQ(classify_kinematics(hover, 18.f, Classification::Unknown), Classification::Uas);
+
+  KinematicState bird;
+  bird.p = {40.0, 12.0, -8.0};
+  bird.v = {8.0, 2.0, 0.5};
+  EXPECT_EQ(classify_kinematics(bird, 8.f, Classification::Unknown), Classification::Bird);
+
+  KinematicState hinted;
+  hinted.p = {10.0, 0.0, -1.0};
+  hinted.v = {0.1, 0.0, 0.0};
+  EXPECT_EQ(classify_kinematics(hinted, 6.f, Classification::Uas), Classification::Uas);
+}
+
+TEST(Tracker, PlotToTrackAndDropStale) {
+  GroundTracker tr;
+  RadarPlot p;
+  p.track_id = 42;
+  p.t_valid_s = 1.0;
+  p.p_ned = {80.0, 2.0, -20.0};
+  p.cartesian_valid = true;
+  p.v_ned = {-12.0, 0.0, 0.0};
+  p.velocity_valid = true;
+  p.classification = Classification::Uas;
+  p.sigma_m = 2.0;
+  p.plot_seq = 3;
+  tr.ingest_radar(p, 1.04);
+  ASSERT_NE(tr.find(42), nullptr);
+  EXPECT_EQ(tr.find(42)->classification, Classification::Uas);
+  EXPECT_EQ(tr.find(42)->plot_seq, 3u);
+
+  RadarPlot stale = p;
+  stale.t_valid_s = 1.0;
+  stale.plot_seq = 9;
+  tr.ingest_radar(stale, 1.0 + 0.6);  // > 500 ms
+  EXPECT_EQ(tr.find(42)->plot_seq, 3u);  // stale ignored
+}
+
+TEST(Tracker, AssociateAnonymousPlots) {
+  TrackerConfig cfg;
+  cfg.confirm_hits = 1;
+  GroundTracker tr(cfg);
+  RadarPlot a;
+  a.t_valid_s = 1.0;
+  a.p_ned = {20.0, 0.0, -10.0};
+  a.cartesian_valid = true;
+  a.classification = Classification::Uas;
+  tr.ingest_radar(a, 1.02);
+  ASSERT_EQ(tr.tracks().size(), 1u);
+  const uint64_t id = tr.tracks()[0].track_id;
+  RadarPlot b = a;
+  b.t_valid_s = 1.1;
+  b.p_ned = {19.0, 0.1, -10.0};
+  tr.ingest_radar(b, 1.12);
+  EXPECT_EQ(tr.tracks().size(), 1u);
+  EXPECT_EQ(tr.tracks()[0].track_id, id);
+}
+
+TEST(Tracker, CoastThenDrop) {
+  TrackerConfig cfg;
+  cfg.coast_s = 0.4;
+  cfg.drop_s = 0.8;
+  cfg.confirm_hits = 1;
+  GroundTracker tr(cfg);
+  RadarPlot p;
+  p.track_id = 5;
+  p.t_valid_s = 1.0;
+  p.p_ned = {10.0, 0.0, -6.0};
+  p.cartesian_valid = true;
+  p.classification = Classification::Uas;
+  tr.ingest_radar(p, 1.02);
+  tr.tick(1.5);
+  ASSERT_NE(tr.find(5), nullptr);
+  EXPECT_EQ(tr.find(5)->quality, TrackQuality::Coasting);
+  tr.tick(2.0);
+  EXPECT_EQ(tr.find(5), nullptr);
+}
+
+TEST(Tracker, RecordedJsonAndCat062) {
+  const std::string recorded = R"({"plots":[
+    {"track_id":42,"t_valid_s":1.00,"n":80,"e":2,"d":-20,"vn":-12,"ve":0,"vd":0,"class":"uas","sigma_m":2,"snr_db":18},
+    {"track_id":7,"t_valid_s":1.00,"n":60,"e":40,"d":-15,"vn":2,"ve":8,"vd":0,"class":"bird","sigma_m":2.5,"snr_db":8},
+    {"track_id":42,"t_valid_s":1.10,"n":78.8,"e":2.0,"d":-20,"vn":-12,"ve":0,"vd":0,"class":"uas","sigma_m":2,"snr_db":18},
+    {"track_id":7,"t_valid_s":1.10,"n":60.2,"e":40.8,"d":-15,"vn":2,"ve":8,"vd":0,"class":"bird","sigma_m":2.5,"snr_db":8}
+  ]})";
+  std::vector<RadarPlot> plots;
+  ASSERT_TRUE(parse_json_plots(recorded, &plots));
+  GroundTracker tr;
+  for (const auto& p : plots) {
+    tr.ingest_radar(p, p.t_valid_s + 0.04);
+  }
+  ASSERT_NE(tr.find(42), nullptr);
+  ASSERT_NE(tr.find(7), nullptr);
+  EXPECT_EQ(tr.find(42)->classification, Classification::Uas);
+  EXPECT_EQ(tr.find(7)->classification, Classification::Bird);
+
+  SilRadar sil;
+  KinematicState uas;
+  uas.p = {120.0, -3.0, -25.0};
+  uas.v = {-8.0, 0.2, 0.0};
+  auto plot = sil.inject_uas(uas, 8.0, 4);
+  const auto bytes = encode_cat062(plot);
+  std::vector<RadarPlot> decoded;
+  ASSERT_TRUE(decode_asterix(bytes, &decoded));
+  GroundTracker tr2;
+  tr2.ingest_radar(decoded[0], 8.04);
+  ASSERT_NE(tr2.find(42), nullptr);
+  EXPECT_NEAR(tr2.find(42)->t_valid_s, 8.0, 1.0 / 128.0 + 1e-6);
+}
+
+TEST(Tracker, SilRadarUasVsBirdVsPerson) {
+  SilRadar sil;
+  KinematicState uas;
+  uas.p = {80.0, 0.0, -18.0};
+  uas.v = {-12.0, 0.0, 0.0};
+  KinematicState bird;
+  bird.p = {40.0, 15.0, -8.0};
+  bird.v = {4.0, 1.0, 0.0};
+  KinematicState person;
+  person.p = {12.0, -4.0, -1.0};
+  person.v = {0.5, 0.0, 0.0};
+
+  GroundTracker tr;
+  for (int i = 0; i < 6; ++i) {
+    const double t = 1.0 + 0.1 * i;
+    uas = cv_predict(uas, 0.1);
+    bird = cv_predict(bird, 0.1);
+    person = cv_predict(person, 0.1);
+    tr.ingest_radar(sil.inject_uas(uas, t, static_cast<uint32_t>(i + 1)), t + 0.03);
+    tr.ingest_radar(sil.inject_bird(bird, t, static_cast<uint32_t>(i + 1)), t + 0.03);
+    tr.ingest_radar(sil.inject_person(person, t, static_cast<uint32_t>(i + 1)), t + 0.03);
+  }
+  ASSERT_NE(tr.find(42), nullptr);
+  ASSERT_NE(tr.find(99), nullptr);
+  ASSERT_NE(tr.find(77), nullptr);
+  EXPECT_EQ(tr.find(42)->classification, Classification::Uas);
+  EXPECT_EQ(tr.find(99)->classification, Classification::Bird);
+  EXPECT_EQ(tr.find(77)->classification, Classification::Person);
+}
+
+TEST(Station, TrackerFeedsCopTracks) {
+  GroundStation st;
+  SyntheticRadar radar;
+  st.ingest_plots(radar.poll(1.0), 1.0);
+  EXPECT_EQ(st.snapshot().radar_track_count, 3u);
+  ASSERT_NE(st.track(42), nullptr);
+  EXPECT_EQ(st.track(42)->operator_class, Classification::Uas);
+  EXPECT_EQ(st.track(7)->operator_class, Classification::Bird);
+  EXPECT_EQ(st.track(99)->operator_class, Classification::Person);
+}

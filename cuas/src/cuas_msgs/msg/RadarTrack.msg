@@ -12,4 +12,4 @@ KinematicState state
 float64[36] covariance
 bool designated
 bool engage_ok
-string source                # synthetic | asterix_stub
+string source                # synthetic | udp | sil_radar

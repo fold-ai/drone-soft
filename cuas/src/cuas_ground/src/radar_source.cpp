@@ -1,6 +1,9 @@
 #include "cuas_ground/radar_source.hpp"
 
 #include "cuas_core/kinematics.hpp"
+#include "cuas_ground/asterix.hpp"
+#include "cuas_ground/radar_ingest.hpp"
+#include "cuas_ground/tracker.hpp"
 
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -108,30 +111,42 @@ std::vector<StationPlot> AsterixDecoder::decode(const uint8_t* data, size_t n) {
     return {};
   }
   const uint8_t cat = data[0];
-  if (cat == kAsterixCat048 || cat == kAsterixCat062) {
-    last_error_ = "ASTERIX CAT-048/062 ingest not implemented (stub)";
+  if (cat == kAsterixCatLab) {
+    if (n != sizeof(LabPlotDatagram)) {
+      last_error_ = "lab CAT length mismatch";
+      return {};
+    }
+    LabPlotDatagram rec{};
+    std::memcpy(&rec, data, sizeof(rec));
+    StationPlot p;
+    p.track_id = rec.track_id;
+    p.t_valid_s = static_cast<double>(rec.t_valid_ns) * 1e-9;
+    p.state.p = {rec.p_ned[0], rec.p_ned[1], rec.p_ned[2]};
+    p.state.v = {rec.v_ned[0], rec.v_ned[1], rec.v_ned[2]};
+    p.class_hint = static_cast<cuas::Classification>(rec.classification);
+    p.quality = static_cast<cuas::TrackQuality>(rec.quality);
+    p.snr_db = rec.snr_db;
+    p.covariance = cuas::Mat6::Identity();
+    return {p};
+  }
+
+  std::vector<RadarPlot> plots;
+  if (!ingest_bytes(data, n, &plots) || plots.empty()) {
+    last_error_ = "ASTERIX/JSON decode produced no plots";
     return {};
   }
-  if (cat != kAsterixCatLab) {
-    last_error_ = "unknown ASTERIX category";
-    return {};
+  std::vector<StationPlot> out;
+  out.reserve(plots.size());
+  for (auto& rp : plots) {
+    if (!resolve_position(&rp)) {
+      continue;
+    }
+    out.push_back(station_from_radar(rp));
   }
-  if (n != sizeof(LabPlotDatagram)) {
-    last_error_ = "lab CAT length mismatch";
-    return {};
+  if (out.empty()) {
+    last_error_ = "plots had no usable position";
   }
-  LabPlotDatagram rec{};
-  std::memcpy(&rec, data, sizeof(rec));
-  StationPlot p;
-  p.track_id = rec.track_id;
-  p.t_valid_s = static_cast<double>(rec.t_valid_ns) * 1e-9;
-  p.state.p = {rec.p_ned[0], rec.p_ned[1], rec.p_ned[2]};
-  p.state.v = {rec.v_ned[0], rec.v_ned[1], rec.v_ned[2]};
-  p.class_hint = static_cast<cuas::Classification>(rec.classification);
-  p.quality = static_cast<cuas::TrackQuality>(rec.quality);
-  p.snr_db = rec.snr_db;
-  p.covariance = cuas::Mat6::Identity();
-  return {p};
+  return out;
 }
 
 AsterixUdpStub::AsterixUdpStub(uint16_t bind_port) {
@@ -159,9 +174,23 @@ AsterixUdpStub::~AsterixUdpStub() {
   }
 }
 
-std::vector<StationPlot> AsterixUdpStub::inject(const uint8_t* data, size_t n) {
-  return decoder_.decode(data, n);
+std::vector<StationPlot> AsterixUdpStub::inject(const uint8_t* data, size_t n, double t_now) {
+  auto plots = decoder_.decode(data, n);
+  if (t_now > 0.0) {
+    for (auto& p : plots) {
+      if (p.t_valid_s <= 0.0) {
+        p.t_valid_s = t_now;
+      }
+    }
+  }
+  return plots;
 }
+
+UdpRadarSource::UdpRadarSource(uint16_t bind_port) : inner_(bind_port) {}
+
+UdpRadarSource::~UdpRadarSource() = default;
+
+std::vector<StationPlot> UdpRadarSource::poll(double t_now) { return inner_.poll(t_now); }
 
 std::vector<StationPlot> AsterixUdpStub::poll(double /*t_now*/) {
   if (fd_ < 0) {
