@@ -82,6 +82,7 @@ class GroundStation {
   void tick(double t_now);
 
   /// 20 Hz designated TrackUpdate. Empty if not designated, aborted, or class flipped.
+  /// t_valid is the publish epoch (filter predicted to t_now). Air extrapolates the hop.
   std::optional<cuas::TrackUpdate> make_uplink(double t_now);
 
   uint8_t take_pending_command(std::string* note) { return hitl_.take_pending_command(note); }

@@ -104,7 +104,7 @@ struct TrackUpdate {
   float snr_db = 0.f;
   float age_since_plot_s = 0.f;
   uint64_t uplink_latency_ns = 0;
-  int32_t time_sync_quality = 0;
+  int32_t time_sync_quality = 3;  // 3 = GNSS/PTP locked; 0 = unusable, interceptor coasts
   bool engage_authorized = false;
 };
 

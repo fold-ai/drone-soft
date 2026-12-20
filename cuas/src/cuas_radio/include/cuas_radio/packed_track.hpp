@@ -38,6 +38,8 @@ struct PackedTrackUpdate {
 };
 #pragma pack(pop)
 
+inline constexpr std::size_t kPackedTrackBytes = sizeof(PackedTrackUpdate);  // 108
+
 inline int64_t s_to_ns(double s) {
   if (!std::isfinite(s) || s <= 0.0) {
     return 0;

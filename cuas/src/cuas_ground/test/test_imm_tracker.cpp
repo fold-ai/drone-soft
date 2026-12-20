@@ -7,6 +7,7 @@
 #include "cuas_ground/station.hpp"
 #include "cuas_ground/tracker.hpp"
 
+#include "cuas_core/handoff.hpp"
 #include "cuas_core/kinematics.hpp"
 
 #include <cmath>
@@ -331,4 +332,52 @@ TEST(Station, TrackerFeedsCopTracks) {
   EXPECT_EQ(st.track(42)->operator_class, Classification::Uas);
   EXPECT_EQ(st.track(7)->operator_class, Classification::Bird);
   EXPECT_EQ(st.track(99)->operator_class, Classification::Person);
+}
+
+TEST(Handoff, TrackerThenDelayedUdpExtrapolates) {
+  TrackerConfig cfg;
+  cfg.confirm_hits = 1;
+  GroundTracker tr(cfg);
+  const Vec3 p0{80.0, 0.0, -18.0};
+  const Vec3 v{-12.0, 0.0, 0.0};
+  for (int i = 0; i < 8; ++i) {
+    const double t = 1.0 + 0.1 * i;
+    RadarPlot p;
+    p.track_id = 42;
+    p.t_valid_s = t;
+    p.p_ned = p0 + v * (t - 1.0);
+    p.cartesian_valid = true;
+    p.v_ned = v;
+    p.velocity_valid = true;
+    p.classification = Classification::Uas;
+    p.sigma_m = 0.25;
+    p.plot_seq = static_cast<uint32_t>(i + 1);
+    tr.ingest_radar(p, t + 0.04);  // ingest lag, not stale
+  }
+  const double t_send = 1.70;
+  tr.tick(t_send);
+  const auto* ft = tr.find(42);
+  ASSERT_NE(ft, nullptr);
+
+  HandoffSource src;
+  src.track_id = 42;
+  src.seq = 9;
+  src.t_plot_s = ft->t_valid_s;
+  src.t_state_s = t_send;
+  src.state = ft->state;
+  src.covariance = ft->covariance;
+  src.classification = Classification::Uas;
+  const auto u = make_handoff_uplink(src, t_send, t_send);
+  ASSERT_TRUE(u.has_value());
+  EXPECT_NEAR(u->t_valid_s, t_send, 1e-9);
+  EXPECT_EQ(u->uplink_latency_ns, 0u);
+
+  const double delay = 0.030;  // Silvus 10 km class
+  HandoffRx rx;
+  ASSERT_TRUE(rx.ingest(*u, t_send + delay));
+  const auto pred = rx.state_at(t_send + delay);
+  ASSERT_TRUE(pred.has_value());
+  const double truth_x = p0.x() + v.x() * ((t_send + delay) - 1.0);
+  EXPECT_NEAR(pred->p.x(), truth_x, 1.5);
+  EXPECT_LT(std::abs(pred->p.x() - truth_x), std::abs(u->state.p.x() - truth_x));
 }

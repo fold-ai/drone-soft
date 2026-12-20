@@ -60,6 +60,8 @@ TEST(PackedTrack, RejectsTruncatedDatagram) {
 
 TEST(PackedTrack, DatagramFitsOneUdpPayload) {
   EXPECT_LE(sizeof(cuas_radio::PackedTrackUpdate), 512u);
+  EXPECT_EQ(sizeof(cuas_radio::PackedTrackUpdate), cuas_radio::kPackedTrackBytes);
+  EXPECT_EQ(cuas_radio::kPackedTrackBytes, 108u);  // sil_udp_emu / test_handoff_latency.py twin
 }
 
 TEST(PackedTrack, LatestWinsSeq) {
