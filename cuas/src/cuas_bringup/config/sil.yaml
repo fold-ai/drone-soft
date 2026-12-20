@@ -1,0 +1,48 @@
+/**:
+  ros__parameters:
+    track_id: 42
+
+onboard_node:
+  ros__parameters:
+    rate_hz: 50.0
+    uplink_stale_s: 0.25
+    t_coast_s: 1.5
+    r_seeker_m: 60.0
+    r_engage_m: 25.0
+    r_eff_m: 8.0
+    nav_constant: 4.0
+    v_max_mps: 30.0
+    a_max_mps2: 25.0
+    geofence_radius_m: 1500.0
+    use_apn: true
+    hitl_required_for_fire: true
+    fov_az_rad: 1.745
+    fov_el_rad: 1.22
+    recapture_k_slew_mps2: 12.0
+    recapture_a_max_mps2: 12.0
+    t_seeker_coast_s: 0.40
+
+ground_node:
+  ros__parameters:
+    rate_hz: 20.0
+    time_sync_quality: 3
+    target_n: 80.0
+    target_e: 2.0
+    target_d: -20.0
+    target_vn: -12.0
+    ingest_mode: synthetic   # synthetic | sil_radar | udp
+    uas_sigma_m: 2.0         # SIL UAS plot 1σ, clamped 1–3 m
+    inject_bird: false
+    bird_track_id: 99
+    radar_udp_port: 0        # ASTERIX CAT 048/062 or JSON plots; 0 = off
+
+mock_seeker:
+  ros__parameters:
+    rate_hz: 40.0
+    lock_range_m: 60.0
+    gimbal_slaved: true
+
+px4_offboard_sink:
+  ros__parameters:
+    rate_hz: 50.0
+    start_d: -5.0

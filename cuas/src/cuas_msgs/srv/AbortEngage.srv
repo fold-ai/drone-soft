@@ -1,0 +1,6 @@
+# HITL abort. Always accepted. Latches OperatorCommand.command=3.
+uint64 track_id
+string note
+---
+bool accepted
+string reason

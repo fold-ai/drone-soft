@@ -1,0 +1,15 @@
+# Record /cuas/* ICD + compressed images, not raw 4K.
+# ros2 bag record -s mcap --storage-config-file share/cuas_bringup/config/mcap_evidence.yaml \
+#   /cuas/ground/track_update /cuas/onboard/fused_track /cuas/onboard/mission_mode \
+#   /cuas/onboard/offboard_setpoint /cuas/seeker/measurement /cuas/seeker/cue \
+#   /cuas/px4/ownship /camera/image_raw /cuas/seeker/image
+output_bags:
+  - uri: cuas_evidence
+    storage_id: mcap
+    storage_preset_profile: zstd_fast
+    max_cache_size: 104857600
+    compression: Zstd
+    compression_mode: message
+    compression_level: 3
+    no_chunking: false
+    no_chunk_crc: false

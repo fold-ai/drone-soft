@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>cuas_radio</name>
+  <version>0.1.0</version>
+  <description>10 km hop: packed UDP TrackUpdate + abort/downlink. ROS 2 / Cyclone stays on the companion LAN — no DDS discovery over RF.</description>
+  <maintainer email="autonomy@nypd.example">NYPD C-UAS Autonomy</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rclcpp</depend>
+  <depend>cuas_msgs</depend>
+  <depend>cuas_core</depend>
+  <depend>cuas_onboard</depend>
+  <test_depend>ament_cmake_gtest</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

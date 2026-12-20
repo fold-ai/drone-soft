@@ -1,0 +1,138 @@
+{
+  "name": "CUAS operator (HITL)",
+  "version": 1,
+  "layout": {
+    "first": {
+      "first": "Image!seeker",
+      "second": {
+        "first": "Gauge!lockq",
+        "second": {
+          "first": "Indicator!class",
+          "second": "Indicator!locked",
+          "direction": "row",
+          "splitPercentage": 50
+        },
+        "direction": "row",
+        "splitPercentage": 42
+      },
+      "direction": "column",
+      "splitPercentage": 74
+    },
+    "second": {
+      "first": {
+        "first": "ServiceCall!designate",
+        "second": "ServiceCall!arm",
+        "direction": "column",
+        "splitPercentage": 50
+      },
+      "second": {
+        "first": "Publish!abort",
+        "second": {
+          "first": "StateTransitions!mode",
+          "second": "RawMessages!seeker",
+          "direction": "column",
+          "splitPercentage": 40
+        },
+        "direction": "column",
+        "splitPercentage": 32
+      },
+      "direction": "column",
+      "splitPercentage": 48
+    },
+    "direction": "row",
+    "splitPercentage": 64
+  },
+  "configById": {
+    "Image!seeker": {
+      "imageMode": {
+        "imageTopic": "/cuas/seeker/image",
+        "synchronize": false
+      }
+    },
+    "Gauge!lockq": {
+      "path": "/cuas/seeker/measurement.quality",
+      "minValue": 0,
+      "maxValue": 1,
+      "style": "bar",
+      "colorMode": "colormap",
+      "colorMap": "red-yellow-green"
+    },
+    "Indicator!class": {
+      "path": "/cuas/seeker/measurement.classification",
+      "style": "background",
+      "fontSize": 18,
+      "rules": [
+        { "operator": "=", "rawValue": "1", "color": "#00d4ff", "label": "DRONE" },
+        { "operator": "=", "rawValue": "2", "color": "#f5c542", "label": "BIRD" },
+        { "operator": "=", "rawValue": "4", "color": "#e85d4c", "label": "PERSON" },
+        { "operator": "=", "rawValue": "3", "color": "#4c8dff", "label": "FRIENDLY" },
+        { "operator": "=", "rawValue": "0", "color": "#f5c542", "label": "UNKNOWN" }
+      ],
+      "fallbackColor": "#f5c542",
+      "fallbackLabel": "UNKNOWN"
+    },
+    "Indicator!locked": {
+      "path": "/cuas/seeker/measurement.locked",
+      "style": "bulb",
+      "fontSize": 16,
+      "rules": [
+        { "operator": "=", "rawValue": "true", "color": "#3ddc84", "label": "LOCK" },
+        { "operator": "=", "rawValue": "1", "color": "#3ddc84", "label": "LOCK" }
+      ],
+      "fallbackColor": "#6b7280",
+      "fallbackLabel": "NO LOCK"
+    },
+    "ServiceCall!designate": {
+      "serviceName": "/cuas/ground/designate",
+      "buttonText": "DESIGNATE",
+      "buttonTooltip": "Latch TargetDesignation before arm. Class must be UAS.",
+      "buttonColor": "#7c3aed",
+      "editingMode": true,
+      "layout": "vertical",
+      "timeoutSeconds": 5,
+      "requestPayload": "{\n  \"track_id\": 42,\n  \"frame\": 0,\n  \"last_state\": {\n    \"position\": [80.0, 2.0, -20.0],\n    \"velocity\": [-12.0, 0.0, 0.0],\n    \"acceleration\": [0.0, 0.0, 0.0],\n    \"acceleration_valid\": false\n  },\n  \"covariance\": [1,0,0,0,0,0, 0,1,0,0,0,0, 0,0,1,0,0,0, 0,0,0,1,0,0, 0,0,0,0,1,0, 0,0,0,0,0,1],\n  \"classification\": 1,\n  \"engage_authorized\": true\n}\n"
+    },
+    "ServiceCall!arm": {
+      "serviceName": "/cuas/onboard/request_arm_takeoff",
+      "buttonText": "ARM / TAKEOFF",
+      "buttonTooltip": "Rejected unless a valid UAS TargetDesignation is latched.",
+      "buttonColor": "#0ea5e9",
+      "editingMode": true,
+      "layout": "vertical",
+      "timeoutSeconds": 5,
+      "requestPayload": "{\n  \"track_id\": 42\n}\n"
+    },
+    "Publish!abort": {
+      "topicName": "/cuas/ground/operator_command",
+      "datatype": "cuas_msgs/msg/OperatorCommand",
+      "buttonText": "ABORT",
+      "buttonTooltip": "OperatorCommand.command=3 abort. Immediate safing. No fire from this layout.",
+      "buttonColor": "#b91c1c",
+      "advancedView": false,
+      "value": "{\n  \"header\": {\"stamp\": {\"sec\": 0, \"nanosec\": 0}, \"frame_id\": \"operator\"},\n  \"command\": 3,\n  \"track_id\": 42,\n  \"note\": \"operator abort\"\n}\n"
+    },
+    "StateTransitions!mode": {
+      "isSynced": true,
+      "paths": [
+        {
+          "value": "/cuas/onboard/mission_mode.mode",
+          "label": "mode",
+          "timestampMethod": "receiveTime"
+        }
+      ]
+    },
+    "RawMessages!seeker": {
+      "topicPath": "/cuas/seeker/measurement",
+      "diffEnabled": false,
+      "diffMethod": "previous message",
+      "expansion": "all",
+      "showFullMessageForDiff": false,
+      "fontSize": 12
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": {
+    "speed": 1
+  }
+}

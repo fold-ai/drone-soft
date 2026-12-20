@@ -1,0 +1,67 @@
+{
+  "configById": {
+    "Image!seeker": {
+      "imageTopic": "/cuas/seeker/image",
+      "synchronize": false
+    },
+    "RawMessages!status": {
+      "topicPath": "/cuas/ground/status"
+    },
+    "RawMessages!mode": {
+      "topicPath": "/cuas/onboard/mission_mode"
+    },
+    "RawMessages!seeker": {
+      "topicPath": "/cuas/seeker/measurement"
+    },
+    "Gauge!lock": {
+      "path": "/cuas/seeker/measurement.quality",
+      "minValue": 0,
+      "maxValue": 1
+    },
+    "Indicator!locked": {
+      "path": "/cuas/seeker/measurement.locked"
+    },
+    "Indicator!people": {
+      "path": "/cuas/ground/safety_inhibits.inhibit_people"
+    },
+    "Indicator!abort": {
+      "path": "/cuas/ground/status.abort_latched"
+    },
+    "Indicator!deadman": {
+      "path": "/cuas/ground/status.deadman_ok"
+    },
+    "StateTransitions!modes": {
+      "paths": [{ "value": "/cuas/onboard/mission_mode.mode", "label": "mode" }]
+    },
+    "Plot!lock": {
+      "paths": [
+        { "value": "/cuas/seeker/measurement.quality", "enabled": true },
+        { "value": "/cuas/onboard/fused_track.predicted_miss_m", "enabled": true }
+      ]
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": { "speed": 1 },
+  "layout": {
+    "direction": "row",
+    "first": {
+      "direction": "column",
+      "first": "Image!seeker",
+      "second": "Plot!lock",
+      "splitPercentage": 70
+    },
+    "second": {
+      "direction": "column",
+      "first": "RawMessages!status",
+      "second": {
+        "direction": "row",
+        "first": "Gauge!lock",
+        "second": "StateTransitions!modes",
+        "splitPercentage": 40
+      },
+      "splitPercentage": 55
+    },
+    "splitPercentage": 62
+  }
+}

@@ -1,0 +1,805 @@
+import type { Asset, ClassName, StationStatus, Track } from "./types.js";
+import { CLASS_TONE, DEFAULT_SITE, TAC } from "./types.js";
+import { altMsl, formatLatLng, formatMgrsApprox, headingDeg, nedToLla, speedKmh } from "./geo.js";
+
+const apiCandidates = (): string[] => {
+  const forced = (window as unknown as { CUAS_API?: string }).CUAS_API;
+  if (forced !== undefined) {
+    return [forced];
+  }
+  return ["", "http://127.0.0.1:8090", "http://127.0.0.1:8088"];
+};
+
+function $(id: string): HTMLElement {
+  const el = document.getElementById(id);
+  if (!el) {
+    throw new Error(id);
+  }
+  return el;
+}
+
+function mockStatus(t: number): StationStatus {
+  const phase = t % 40;
+  const designated = phase > 4;
+  const armed = phase > 8;
+  const locked = phase > 22 && phase < 36;
+  const aborted = phase >= 36;
+  const n = 80 - t * 1.4;
+  const ownN = armed ? Math.min(40, (phase - 8) * 4) : 2;
+  const ownE = armed ? 1.2 : -8;
+  const ownD = armed ? -120 - phase * 2 : -2;
+  const vn = armed ? 28 : 0;
+  return {
+    designated,
+    track_id: 42,
+    designation_seq: designated ? 1 : 0,
+    engage_authorized: designated && !aborted,
+    abort_latched: aborted,
+    inhibit_people: false,
+    inhibit_ground: false,
+    inhibit_latched: false,
+    site_clear: true,
+    deadman_ok: designated && !aborted,
+    arm_requested: armed && !aborted,
+    classification: "drone",
+    radar_source: "synthetic",
+    air_mode: aborted
+      ? "ABORT"
+      : phase < 4
+        ? "IDLE"
+        : phase < 8
+          ? "DESIGNATED"
+          : phase < 22
+            ? "MIDCOURSE"
+            : phase < 30
+              ? "TERMINAL"
+              : "ENGAGE_WINDOW",
+    air_mode_id: 0,
+    lock_quality: locked ? 0.82 : 0.12,
+    seeker_locked: locked,
+    seeker_track_id: 42,
+    seeker_az_rad: 0.02 * Math.sin(t),
+    seeker_el_rad: 0.01 * Math.cos(t * 0.7),
+    abort_note: aborted ? "operator abort" : "",
+    legal_banner: "NET/INERT — no EMP/HPM",
+    fire_ok: locked && !aborted,
+    fire_blocked: aborted || !locked,
+    effector_arm: armed && !aborted,
+    site: DEFAULT_SITE,
+    ownship: {
+      valid: true,
+      n: ownN,
+      e: ownE,
+      d: ownD,
+      vn,
+      ve: 0.4,
+      vd: armed ? -1.2 : 0,
+      yaw: headingDeg(vn, 0.4) * (Math.PI / 180),
+    },
+    assets: [
+      {
+        id: "eagle-1",
+        callsign: "EAGLE-1",
+        kind: "striker",
+        status: aborted ? "abort" : armed ? "enroute" : "standby",
+        n: ownN,
+        e: ownE,
+        d: ownD,
+        heading: headingDeg(vn, 0.4),
+        speed_kmh: speedKmh(vn, 0.4),
+        alt_m: altMsl(ownD),
+        link_pct: 94,
+        assigned_track_id: designated ? 42 : undefined,
+      },
+      {
+        id: "eagle-2",
+        callsign: "EAGLE-2",
+        kind: "striker",
+        status: "standby",
+        n: -18,
+        e: 12,
+        d: -2,
+        heading: 40,
+        speed_kmh: 0,
+        alt_m: 2,
+        link_pct: 91,
+      },
+      {
+        id: "scout-1",
+        callsign: "SCOUT-1",
+        kind: "scout",
+        status: "overwatch",
+        n: 35,
+        e: -22,
+        d: -180,
+        heading: 210,
+        speed_kmh: 62,
+        alt_m: 180,
+        link_pct: 88,
+      },
+    ],
+    tracks: [
+      {
+        track_id: 42,
+        class: "drone",
+        radar_class: "drone",
+        snr_db: 18,
+        designated,
+        n,
+        e: 2,
+        d: -20,
+        vn: -12,
+        ve: 0.2,
+        vd: 0,
+      },
+      {
+        track_id: 7,
+        class: "bird",
+        radar_class: "bird",
+        snr_db: 11,
+        designated: false,
+        n: 60,
+        e: 40 + t * 0.2,
+        d: -15,
+        vn: 2,
+        ve: 8,
+        vd: 0,
+      },
+      {
+        track_id: 99,
+        class: "person",
+        radar_class: "person",
+        snr_db: 6,
+        designated: false,
+        n: 30,
+        e: -10,
+        d: -1,
+        vn: 0,
+        ve: 0,
+        vd: 0,
+      },
+    ],
+  };
+}
+
+function fleetFromStatus(st: StationStatus): Asset[] {
+  if (st.assets && st.assets.length) {
+    const assets = st.assets.map((a) => ({ ...a }));
+    if (st.ownship?.valid) {
+      const e1 = assets.find((a) => a.id === "eagle-1" || a.callsign === "EAGLE-1");
+      if (e1) {
+        e1.n = st.ownship.n;
+        e1.e = st.ownship.e;
+        e1.d = st.ownship.d;
+        e1.heading = headingDeg(st.ownship.vn, st.ownship.ve, e1.heading);
+        e1.speed_kmh = speedKmh(st.ownship.vn, st.ownship.ve, st.ownship.vd);
+        e1.alt_m = altMsl(st.ownship.d);
+        if (st.designated) {
+          e1.assigned_track_id = st.track_id;
+        }
+      }
+    }
+    return assets;
+  }
+  const own = st.ownship;
+  const e1: Asset = {
+    id: "eagle-1",
+    callsign: "EAGLE-1",
+    kind: "striker",
+    status: st.abort_latched ? "abort" : st.arm_requested ? "enroute" : "standby",
+    n: own?.n ?? 0,
+    e: own?.e ?? 0,
+    d: own?.d ?? -2,
+    heading: own ? headingDeg(own.vn, own.ve) : 0,
+    speed_kmh: own ? speedKmh(own.vn, own.ve, own.vd) : 0,
+    alt_m: own ? altMsl(own.d) : 2,
+    link_pct: 90,
+    assigned_track_id: st.designated ? st.track_id : undefined,
+  };
+  return [
+    e1,
+    {
+      id: "eagle-2",
+      callsign: "EAGLE-2",
+      kind: "striker",
+      status: "standby",
+      n: -18,
+      e: 12,
+      d: -2,
+      heading: 40,
+      speed_kmh: 0,
+      alt_m: 2,
+      link_pct: 88,
+    },
+    {
+      id: "scout-1",
+      callsign: "SCOUT-1",
+      kind: "scout",
+      status: "overwatch",
+      n: 28,
+      e: -24,
+      d: -160,
+      heading: 200,
+      speed_kmh: 55,
+      alt_m: 160,
+      link_pct: 86,
+    },
+  ];
+}
+
+function classTone(c: ClassName): string {
+  return CLASS_TONE[c] ?? "#8c8c8c";
+}
+
+function statusLabel(s: string): string {
+  return s.replace(/_/g, " ");
+}
+
+function fireEnabled(st: StationStatus): boolean {
+  return (
+    st.designated &&
+    st.engage_authorized &&
+    st.arm_requested &&
+    st.classification === "drone" &&
+    !!st.seeker_locked &&
+    !st.abort_latched &&
+    !st.inhibit_people &&
+    !st.inhibit_ground &&
+    !st.inhibit_latched &&
+    st.site_clear &&
+    !!st.deadman_ok &&
+    !st.fire_blocked
+  );
+}
+
+let selectedTrack = 42;
+let selectedClass: ClassName = "drone";
+let selectedAsset = "eagle-1";
+let useMock = false;
+let liveApi = "";
+let lastLive: StationStatus | null = null;
+let cursorLat = DEFAULT_SITE.lat;
+let cursorLon = DEFAULT_SITE.lon;
+let cursorTouched = false;
+const t0 = performance.now();
+
+interface MapHandle {
+  ready: boolean;
+  setView: (lat: number, lon: number, z?: number) => void;
+  zoomIn: () => void;
+  zoomOut: () => void;
+  render: (st: StationStatus, assets: Asset[], selectedId: string) => void;
+}
+
+function bootMap(el: HTMLElement): MapHandle {
+  const dummy: MapHandle = {
+    ready: false,
+    setView() {},
+    zoomIn() {},
+    zoomOut() {},
+    render() {},
+  };
+  if (typeof L === "undefined") {
+    return dummy;
+  }
+  const map = L.map(el, {
+    zoomControl: false,
+    attributionControl: false,
+    fadeAnimation: false,
+  }).setView([DEFAULT_SITE.lat, DEFAULT_SITE.lon], 14);
+  L.tileLayer(
+    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    { maxZoom: 19 }
+  ).addTo(map);
+  L.tileLayer(
+    "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places_Alternate/MapServer/tile/{z}/{y}/{x}",
+    { maxZoom: 19, opacity: 0.85 }
+  ).addTo(map);
+  let overlay = L.layerGroup().addTo(map);
+  map.on("mousemove", (e) => {
+    cursorLat = e.latlng.lat;
+    cursorLon = e.latlng.lng;
+    cursorTouched = true;
+    $("cursor-lla").textContent = formatLatLng(cursorLat, cursorLon);
+    $("cursor-mgrs").textContent = formatMgrsApprox(cursorLat, cursorLon);
+  });
+
+  const chevron = (color: string, heading: number, selected: boolean) =>
+    L.divIcon({
+      className: "cop-marker",
+      html: `<div style="width:28px;height:28px;display:flex;align-items:center;justify-content:center;${
+        selected ? `box-shadow:0 0 0 1px ${color};border-radius:999px;` : ""
+      }"><div style="width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-bottom:12px solid ${color};transform:rotate(${heading}deg)"></div></div>`,
+      iconSize: [28, 28],
+      iconAnchor: [14, 14],
+    });
+
+  const fobHtml = () =>
+    L.divIcon({
+      className: "cop-marker",
+      html: `<div style="display:flex;flex-direction:column;align-items:center;gap:2px">
+        <div style="width:14px;height:14px;background:${TAC.fob};border:1.5px solid #fff;transform:rotate(45deg)"></div>
+        <div style="padding:0 4px;background:#1e1e1eee;border:1px solid #3d3d3d;color:${TAC.fob};font:600 10px Inter,sans-serif">2E · 1S</div>
+      </div>`,
+      iconSize: [48, 36],
+      iconAnchor: [24, 18],
+    });
+
+  return {
+    ready: true,
+    setView(lat, lon, z = 14) {
+      map.setView([lat, lon], z);
+    },
+    zoomIn() {
+      map.zoomIn();
+    },
+    zoomOut() {
+      map.zoomOut();
+    },
+    render(st, assets, selectedId) {
+      const site = st.site ?? DEFAULT_SITE;
+      map.removeLayer(overlay);
+      overlay = L.layerGroup().addTo(map);
+      const next = overlay;
+      const rings = [
+        { m: 500, label: "0.5 km", op: 0.25 },
+        { m: 1000, label: "1 km", op: 0.3 },
+        { m: site.ring_m, label: `${(site.ring_m / 1000).toFixed(0)} km`, op: 0.9 },
+      ];
+      for (const ring of rings) {
+        const yellow = ring.m >= site.ring_m;
+        L.circle([site.lat, site.lon], {
+          radius: ring.m,
+          color: yellow ? TAC.yellow : "#8c8c8c",
+          weight: yellow ? 2 : 1,
+          opacity: ring.op,
+          fillColor: yellow ? TAC.yellow : "#000",
+          fillOpacity: yellow ? 0.07 : 0,
+          dashArray: yellow ? undefined : "6 8",
+          interactive: false,
+        }).addTo(next);
+        if (yellow) {
+          L.marker([site.lat + ring.m / 111_320, site.lon], {
+            icon: L.divIcon({
+              className: "cop-marker",
+              html: `<span style="color:${TAC.yellow};font:500 10px Inter,sans-serif;text-shadow:0 0 4px #000">${ring.label}</span>`,
+              iconSize: [64, 14],
+              iconAnchor: [32, 7],
+            }),
+            interactive: false,
+          }).addTo(next);
+        }
+      }
+      L.marker([site.lat, site.lon], { icon: fobHtml(), interactive: false }).addTo(next);
+
+      const hooked = st.tracks.find((tr) => tr.designated) ?? st.tracks.find((tr) => tr.track_id === st.track_id);
+      if (hooked && st.designated) {
+        const ll = nedToLla(hooked.n, hooked.e, site);
+        L.circle([ll.lat, ll.lon], {
+          radius: 420,
+          color: TAC.yellow,
+          weight: 2,
+          opacity: 0.95,
+          fillColor: TAC.yellow,
+          fillOpacity: 0.08,
+          interactive: false,
+        }).addTo(next);
+      }
+
+      for (const tr of st.tracks) {
+        const ll = nedToLla(tr.n, tr.e, site);
+        const c = classTone(tr.class);
+        L.circleMarker([ll.lat, ll.lon], {
+          radius: tr.designated ? 7 : 5,
+          color: "#fff",
+          weight: 1,
+          fillColor: c,
+          fillOpacity: 0.95,
+        })
+          .on("click", () => {
+            selectedTrack = tr.track_id;
+            selectedClass = tr.class;
+          })
+          .addTo(next);
+        L.marker([ll.lat, ll.lon], {
+          icon: L.divIcon({
+            className: "cop-marker",
+            html: `<div style="margin-left:10px;padding:1px 4px;background:#1e1e1eee;border:1px solid #3d3d3d;color:${c};font:600 10px Inter,sans-serif;white-space:nowrap">T${tr.track_id} · ${tr.class}</div>`,
+            iconSize: [90, 16],
+            iconAnchor: [-4, 8],
+          }),
+          interactive: false,
+        }).addTo(next);
+      }
+
+      for (const a of assets) {
+        const ll = nedToLla(a.n, a.e, site);
+        const color = a.kind === "scout" ? TAC.scout : TAC.eagle;
+        L.marker([ll.lat, ll.lon], {
+          icon: chevron(color, a.heading, a.id === selectedId),
+          title: a.callsign,
+        })
+          .on("click", () => {
+            selectedAsset = a.id;
+          })
+          .addTo(next);
+        L.marker([ll.lat, ll.lon], {
+          icon: L.divIcon({
+            className: "cop-marker",
+            html: `<div style="margin-top:16px;padding:0 4px;background:#1e1e1eee;border:1px solid #3d3d3d;color:${color};font:600 10px Inter,sans-serif;white-space:nowrap">${a.callsign}</div>`,
+            iconSize: [72, 16],
+            iconAnchor: [36, -10],
+          }),
+          interactive: false,
+        }).addTo(next);
+        if (a.assigned_track_id) {
+          const tgt = st.tracks.find((tr) => tr.track_id === a.assigned_track_id);
+          if (tgt) {
+            const tll = nedToLla(tgt.n, tgt.e, site);
+            L.polyline(
+              [
+                [ll.lat, ll.lon],
+                [tll.lat, tll.lon],
+              ],
+              { color: TAC.yellow, weight: 1.5, opacity: 0.8, dashArray: "4 6" }
+            ).addTo(next);
+          }
+        }
+      }
+    },
+  };
+}
+
+function drawPip(st: StationStatus, mock: boolean): void {
+  const canvas = $("pip") as HTMLCanvasElement;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    return;
+  }
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.fillStyle = "#061018";
+  ctx.fillRect(0, 0, w, h);
+  const grd = ctx.createRadialGradient(w * 0.5, h * 0.45, 10, w * 0.5, h * 0.5, w * 0.7);
+  grd.addColorStop(0, "#0b3a4a");
+  grd.addColorStop(1, "#03080c");
+  ctx.fillStyle = grd;
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = "rgba(0,170,0,0.25)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(w / 2, 8);
+  ctx.lineTo(w / 2, h - 8);
+  ctx.moveTo(8, h / 2);
+  ctx.lineTo(w - 8, h / 2);
+  ctx.stroke();
+  const cx = w / 2 + st.seeker_az_rad * 420;
+  const cy = h / 2 - st.seeker_el_rad * 420;
+  const box = 18 + st.lock_quality * 28;
+  ctx.strokeStyle = st.seeker_locked ? TAC.eagle : "#64748b";
+  ctx.lineWidth = st.seeker_locked ? 2 : 1;
+  ctx.strokeRect(cx - box / 2, cy - box / 2, box, box);
+  ctx.fillStyle = st.seeker_locked ? TAC.eagle : "#94a3b8";
+  ctx.font = "11px ui-monospace, monospace";
+  ctx.fillText(st.seeker_locked ? "LOCK" : "SEARCH", 8, 14);
+  ctx.fillText(`id ${st.seeker_track_id || "—"}`, 8, 28);
+  ctx.fillText(mock ? "MOCK ISR" : "SCOUT ISR", w - 78, 14);
+}
+
+function lamp(on: boolean, goodWhenOn: boolean): string {
+  if (on) {
+    return goodWhenOn ? "lamp on good" : "lamp on bad";
+  }
+  return goodWhenOn ? "lamp off" : "lamp off good";
+}
+
+function renderTracks(st: StationStatus, assets: Asset[], filter: string): void {
+  const eagleBox = $("eagle-rows");
+  const scoutBox = $("scout-rows");
+  const radarBox = $("radar-rows");
+  eagleBox.innerHTML = "";
+  scoutBox.innerHTML = "";
+  radarBox.innerHTML = "";
+  const eagles = assets.filter((a) => a.kind === "striker");
+  const scouts = assets.filter((a) => a.kind === "scout");
+  $("fleet-counts").textContent = `${eagles.length}E · ${scouts.length}S`;
+  $("eagle-count").textContent = String(eagles.length);
+  $("scout-count").textContent = String(scouts.length);
+  $("radar-count").textContent = String(st.tracks.length);
+
+  const q = filter.trim().toLowerCase();
+  const match = (s: string) => !q || s.toLowerCase().includes(q);
+
+  for (const a of assets) {
+    if (!match(a.callsign) && !match(a.status)) {
+      continue;
+    }
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "unit-row" + (a.id === selectedAsset ? " selected" : "");
+    row.innerHTML = `<span class="call">${a.callsign}</span>
+      <span class="st ${a.kind === "scout" ? "scout" : a.status === "enroute" || a.status === "dropping" ? "hot" : ""}">${statusLabel(a.status)}</span>
+      <span class="sub" style="color:${a.kind === "scout" ? TAC.scout : TAC.eagle}">${
+        a.kind === "scout" ? "Scout · IR" : "Eagle · Strike"
+      }${a.assigned_track_id ? ` · T${a.assigned_track_id}` : ""}</span>`;
+    row.addEventListener("click", () => {
+      selectedAsset = a.id;
+    });
+    (a.kind === "scout" ? scoutBox : eagleBox).appendChild(row);
+  }
+
+  for (const tr of st.tracks) {
+    if (q && !match(`T${tr.track_id}`) && !match(tr.class)) {
+      continue;
+    }
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "unit-row" + (tr.track_id === selectedTrack ? " selected" : "") + (tr.designated ? " hooked" : "");
+    row.innerHTML = `<span class="call">T${tr.track_id}</span>
+      <span class="st" style="color:${classTone(tr.class)}">${tr.class}</span>
+      <span class="sub">${tr.snr_db.toFixed(0)} dB · N ${tr.n.toFixed(0)} E ${tr.e.toFixed(0)}</span>`;
+    row.addEventListener("click", () => {
+      selectedTrack = tr.track_id;
+      selectedClass = tr.class;
+    });
+    radarBox.appendChild(row);
+  }
+}
+
+function renderSelected(st: StationStatus, assets: Asset[]): void {
+  const asset = assets.find((a) => a.id === selectedAsset) ?? assets[0];
+  const site = st.site ?? DEFAULT_SITE;
+  if (asset) {
+    $("sel-call").textContent = asset.callsign;
+    $("sel-online").textContent = "ONLINE";
+    $("sel-online").style.color = asset.kind === "scout" ? TAC.scout : TAC.eagle;
+    $("sel-status").textContent = statusLabel(asset.status);
+    $("sel-alt").textContent = `${Math.round(asset.alt_m)} m MSL`;
+    $("sel-hdg").textContent = `${Math.round(asset.heading)}°`;
+    $("sel-spd").textContent = `${Math.round(asset.speed_kmh)} km/h`;
+    $("sel-link").textContent = `${Math.round(asset.link_pct ?? 90)}%`;
+    const ll = nedToLla(asset.n, asset.e, site);
+    $("sel-lla").textContent = formatLatLng(ll.lat, ll.lon);
+    $("sel-mgrs").textContent = formatMgrsApprox(ll.lat, ll.lon);
+  }
+  $("hud-spd").textContent = `${Math.round(asset?.speed_kmh ?? 0)} km/h`;
+  $("hud-alt").textContent = `${Math.round(asset?.alt_m ?? 0)} m`;
+  const hooked = st.tracks.find((tr) => tr.track_id === selectedTrack) ?? st.tracks[0];
+  if (hooked) {
+    const ll = nedToLla(hooked.n, hooked.e, site);
+    $("hud-tgt").textContent = `T${hooked.track_id} · ${formatLatLng(ll.lat, ll.lon)}`;
+  }
+  $("cursor-lla").textContent = formatLatLng(cursorLat, cursorLon);
+  $("cursor-mgrs").textContent = formatMgrsApprox(cursorLat, cursorLon);
+}
+
+function renderMission(st: StationStatus, live: boolean): void {
+  $("mode").textContent = st.air_mode;
+  $("mode").className = "mode " + st.air_mode.toLowerCase();
+  $("lockbar").style.width = `${Math.max(0, Math.min(1, st.lock_quality)) * 100}%`;
+  $("locktxt").textContent = st.lock_quality.toFixed(2);
+  $("lockstate").textContent = st.seeker_locked ? "LOCKED" : "NO LOCK";
+  $("banner").textContent = st.legal_banner || "NET/INERT — no EMP/HPM";
+  $("source").textContent = `${live ? "LIVE" : "MOCK"} · ${st.radar_source}`;
+  $("desig").textContent = st.designated
+    ? `T${st.track_id} seq ${st.designation_seq ?? "—"}`
+    : "none";
+  $("abortnote").textContent = st.abort_note || "—";
+  $("people").className = lamp(st.inhibit_people, false);
+  $("groundi").className = lamp(st.inhibit_ground, false);
+  $("site").className = lamp(st.site_clear, true);
+  $("deadman").className = lamp(st.deadman_ok, true);
+  $("abortlamp").className = lamp(st.abort_latched, false);
+  $("selected").textContent = `T${selectedTrack} (${selectedClass})`;
+  $("phase").textContent = st.air_mode;
+  if (st.abort_latched) {
+    $("mission-state").textContent = "Abort";
+    $("mission-state").className = "hot";
+    $("mission-title").textContent = "Abort";
+  } else {
+    $("mission-state").textContent = st.designated ? (st.arm_requested ? "Executing" : "Pending") : "Idle";
+    $("mission-state").className = st.designated ? "hot" : "mute";
+    $("mission-title").textContent = st.designated ? "Engage" : "Standby";
+  }
+  ($("btnFire") as HTMLButtonElement).disabled = !fireEnabled(st);
+  ($("btn-arm") as HTMLButtonElement).disabled = !st.designated || st.abort_latched || selectedClass !== "drone";
+  const clock = new Date().toISOString().replace("T", " ").slice(0, 19) + "Z";
+  $("clock").textContent = clock;
+  $("live-btn").classList.toggle("live-on", live);
+}
+
+const CLASS_FROM_ID: ClassName[] = ["unknown", "drone", "bird", "friendly", "person"];
+const MODE_FROM_ID = [
+  "IDLE",
+  "DESIGNATED",
+  "MIDCOURSE",
+  "COAST_UPLINK",
+  "TERMINAL",
+  "ENGAGE_WINDOW",
+  "ABORT",
+  "RTB",
+  "COAST_SEEKER",
+  "REACQUIRE",
+];
+
+function normalizeStatus(raw: StationStatus & Record<string, unknown>): StationStatus {
+  const st: StationStatus = { ...raw };
+  if (typeof raw.classification === "number") {
+    st.classification = CLASS_FROM_ID[raw.classification] ?? "unknown";
+  }
+  if (!st.air_mode) {
+    const mid = typeof raw.mode === "number" ? raw.mode : st.air_mode_id;
+    st.air_mode = MODE_FROM_ID[Number(mid)] ?? "IDLE";
+  }
+  st.lock_quality = Number(st.lock_quality ?? raw.quality ?? 0);
+  st.seeker_locked = Boolean(st.seeker_locked ?? raw.locked);
+  st.legal_banner = st.legal_banner || "NET/INERT — no EMP/HPM";
+  st.tracks = Array.isArray(st.tracks) ? st.tracks : [];
+  return st;
+}
+
+async function fetchStatus(): Promise<StationStatus | null> {
+  for (const base of apiCandidates()) {
+    try {
+      const r = await fetch(`${base}/api/status`, { cache: "no-store" });
+      if (!r.ok) {
+        continue;
+      }
+      liveApi = base;
+      const raw = (await r.json()) as StationStatus & Record<string, unknown>;
+      return normalizeStatus(raw);
+    } catch {
+      /* next */
+    }
+  }
+  return null;
+}
+
+async function post(path: string, body: Record<string, unknown>): Promise<{ ok?: boolean; accepted?: boolean; reason?: string }> {
+  const bases = liveApi ? [liveApi, ...apiCandidates().filter((b) => b !== liveApi)] : apiCandidates();
+  for (const base of bases) {
+    try {
+      const r = await fetch(`${base}${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const j = (await r.json().catch(() => ({}))) as { ok?: boolean; accepted?: boolean; reason?: string };
+      $("cmdlog").textContent = (j.ok || j.accepted ? "ok: " : "rejected: ") + (j.reason || r.statusText);
+      return j;
+    } catch {
+      /* next */
+    }
+  }
+  $("cmdlog").textContent = "rejected: no station";
+  return { ok: false, reason: "no station" };
+}
+
+let map: MapHandle = {
+  ready: false,
+  setView() {},
+  zoomIn() {},
+  zoomOut() {},
+  render() {},
+};
+
+function render(st: StationStatus, live: boolean): void {
+  if (st.site && !cursorTouched) {
+    cursorLat = st.site.lat;
+    cursorLon = st.site.lon;
+  }
+  const filter = ($("filter") as HTMLInputElement).value;
+  const assets = fleetFromStatus(st);
+  renderTracks(st, assets, filter);
+  renderSelected(st, assets);
+  renderMission(st, live);
+  drawPip(st, !live);
+  map.render(st, assets, selectedAsset);
+  const pipImg = document.getElementById("seeker-img") as HTMLImageElement | null;
+  const pipCanvas = $("pip");
+  if (pipImg && live && (liveApi === "" || liveApi.includes("8088"))) {
+    pipImg.src = `${liveApi}/api/seeker.bmp?t=${Date.now()}`;
+    pipImg.style.display = "block";
+    pipCanvas.style.display = "none";
+  } else if (pipImg) {
+    pipImg.style.display = "none";
+    pipCanvas.style.display = "block";
+  }
+}
+
+async function tick(): Promise<void> {
+  const t = (performance.now() - t0) / 1000;
+  let st: StationStatus | null = null;
+  if (!useMock) {
+    st = await fetchStatus();
+  }
+  const live = st !== null;
+  if (st) {
+    lastLive = st;
+  }
+  if (!st) {
+    st = mockStatus(t);
+  }
+  render(st, live);
+}
+
+function bind(): void {
+  $("btn-designate").addEventListener("click", () => {
+    void post("/api/designate", {
+      track_id: selectedTrack,
+      classification: selectedClass,
+      engage_authorized: selectedClass === "drone",
+    });
+  });
+  $("btn-arm").addEventListener("click", () => {
+    void post("/api/arm", { track_id: selectedTrack });
+  });
+  $("btnFire").addEventListener("click", () => {
+    void post("/api/fire", { track_id: selectedTrack, note: "HITL fire net/inert" });
+  });
+  $("btn-abort").addEventListener("click", () => {
+    void post("/api/abort", { note: "operator abort" });
+  });
+  $("btn-inhibit").addEventListener("click", () => {
+    void post("/api/inhibit", { latch: true, people: false });
+  });
+  $("btn-clear").addEventListener("click", () => {
+    void post("/api/inhibit", { latch: false, people: false, ground: false });
+  });
+  const hold = $("deadman-hold");
+  const down = () => void post("/api/deadman", { held: true });
+  const up = () => void post("/api/deadman", { held: false });
+  hold.addEventListener("mousedown", down);
+  hold.addEventListener("mouseup", up);
+  hold.addEventListener("mouseleave", up);
+  $("mock").addEventListener("change", () => {
+    useMock = ($("mock") as HTMLInputElement).checked;
+  });
+  $("zoom-in").addEventListener("click", () => map.zoomIn());
+  $("zoom-out").addEventListener("click", () => map.zoomOut());
+  $("btn-frame").addEventListener("click", () => {
+    const st = lastLive ?? mockStatus(0);
+    const site = st.site ?? DEFAULT_SITE;
+    map.setView(site.lat, site.lon, 14);
+  });
+}
+
+let ws: WebSocket | null = null;
+function attachWs(base: string): void {
+  if (ws || !base) {
+    return;
+  }
+  const u = base.replace(/^http/, "ws") + "/ws";
+  try {
+    const sock = new WebSocket(u);
+    sock.onmessage = (ev) => {
+      try {
+        const raw = JSON.parse(String(ev.data)) as StationStatus & Record<string, unknown>;
+        lastLive = normalizeStatus(raw);
+        render(lastLive, true);
+      } catch {
+        /* ignore */
+      }
+    };
+    sock.onopen = () => {
+      ws = sock;
+    };
+    sock.onclose = () => {
+      if (ws === sock) {
+        ws = null;
+      }
+    };
+  } catch {
+    /* poll fallback */
+  }
+}
+
+map = bootMap($("cop-map"));
+bind();
+void tick();
+window.setInterval(() => {
+  void tick();
+  if (liveApi && !ws) {
+    attachWs(liveApi);
+  }
+}, 200);

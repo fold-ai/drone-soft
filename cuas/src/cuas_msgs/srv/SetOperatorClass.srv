@@ -1,0 +1,8 @@
+# Operator classification: 0 unknown, 1 drone, 2 bird, 3 friendly, 4 person.
+# Person raises inhibit_people. Bird is no-fire (track kept). Only drone may engage.
+uint64 track_id
+uint8 classification
+---
+bool accepted
+string reason
+bool inhibit_people

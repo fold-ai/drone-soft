@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>cuas_seeker</name>
+  <version>0.1.0</version>
+  <description>Vanilla ROS 2 seeker on /camera/image_raw (YOLOX/blob + OC-SORT). Mock node remains for GNC SIL. Not Isaac ROS, not Ultralytics.</description>
+  <maintainer email="autonomy@nypd.example">NYPD C-UAS Autonomy</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rclcpp</depend>
+  <depend>cuas_msgs</depend>
+  <depend>cuas_core</depend>
+  <depend>cuas_vision</depend>
+  <depend>cuas_onboard</depend>
+  <depend>sensor_msgs</depend>
+  <depend>libopencv-dev</depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
