@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import sys
 import time
 import urllib.error
 import urllib.request
 import unittest
+from pathlib import Path
 
 import launch
 import launch.actions
@@ -19,6 +22,13 @@ from ament_index_python.packages import get_package_share_directory
 from cuas_msgs.msg import CanisterStatus, MissionMode, SeekerMeasurement, TrackUpdate
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+
+_BRINGUP = Path(__file__).resolve().parents[1]
+if str(_BRINGUP) not in sys.path:
+    sys.path.insert(0, str(_BRINGUP))
+
+MCAP_DIR = "/tmp/cuas-container-mcap-test"
+MCAP_CASE = "container"
 
 _QOS_BE = QoSProfile(
     depth=20,
@@ -48,11 +58,18 @@ def generate_test_description():
     launch_file = os.path.join(
         get_package_share_directory("cuas_bringup"), "launch", "container.launch.py"
     )
+    shutil.rmtree(MCAP_DIR, ignore_errors=True)
+    os.makedirs(MCAP_DIR, exist_ok=True)
     return launch.LaunchDescription(
         [
             launch.actions.IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(launch_file),
-                launch_arguments={"http_port": str(HTTP_PORT)}.items(),
+                launch_arguments={
+                    "http_port": str(HTTP_PORT),
+                    "mcap_dir": MCAP_DIR,
+                    "mcap_case": MCAP_CASE,
+                    "record_mcap": "true",
+                }.items(),
             ),
             launch_testing.actions.ReadyToTest(),
         ]
@@ -97,14 +114,31 @@ class TestContainerLaunch(unittest.TestCase):
         tracks = []
         seeker = []
         cans = []
+        airborne = {"ok": False}
+        locked_in_tube = {"hit": False}
+
+        def on_can(msg):
+            cans.append(msg)
+            if msg.airborne and msg.phase == PHASE_AIRBORNE:
+                airborne["ok"] = True
+
+        def on_seek(msg):
+            seeker.append(msg)
+            if msg.locked and not airborne["ok"]:
+                locked_in_tube["hit"] = True
+
         node.create_subscription(MissionMode, "/cuas/onboard/mission_mode", modes.append, 50)
         node.create_subscription(TrackUpdate, "/cuas/radio/track_update", tracks.append, _QOS_BE)
-        node.create_subscription(SeekerMeasurement, "/cuas/seeker/measurement", seeker.append, _QOS_BE)
-        node.create_subscription(CanisterStatus, "/cuas/canister/status", cans.append, _QOS_CAN)
+        node.create_subscription(SeekerMeasurement, "/cuas/seeker/measurement", on_seek, _QOS_BE)
+        node.create_subscription(CanisterStatus, "/cuas/canister/status", on_can, _QOS_CAN)
 
         self.assertTrue(
             _spin_until(node, 6.0, lambda: any(c.phase >= 1 for c in cans)),
             "expected canister INIT/READY while stowed",
+        )
+        self.assertFalse(
+            locked_in_tube["hit"],
+            "fail-closed: no seeker lock in tube (STOWED/INIT/READY/HATCH/EJECT)",
         )
         self.assertTrue(
             _spin_until(node, 8.0, lambda: any(c.phase == PHASE_AIRBORNE for c in cans)),
@@ -131,6 +165,10 @@ class TestContainerLaunch(unittest.TestCase):
             "expected vision lock on 1–3 m UAS",
         )
         self.assertFalse(any(s.locked and s.classification == CLASS_BIRD for s in seeker))
+        self.assertFalse(
+            locked_in_tube["hit"],
+            "fail-closed: no seeker lock until AIRBORNE (post-hatch)",
+        )
         self.assertTrue(
             _spin_until(node, 8.0, lambda: any(m.mode in (COAST_SEEKER, REACQUIRE) for m in modes)),
             "expected COAST_SEEKER/REACQUIRE after FOV loss",
@@ -158,3 +196,20 @@ class TestContainerLaunch(unittest.TestCase):
 
         node.destroy_node()
         rclpy.shutdown()
+
+
+@launch_testing.post_shutdown_test()
+class TestContainerMcapSeal(unittest.TestCase):
+    def test_cop_tracks_hash_sealed(self, proc_info):
+        from cuas_bringup.cop_mcap import mcap_paths, require_sil_evidence
+
+        bag, sidecar = mcap_paths(MCAP_DIR, MCAP_CASE)
+        info = require_sil_evidence(
+            bag,
+            expect_classes=("drone", "bird"),
+            expect_track_id=42,
+            expect_canister=True,
+        )
+        self.assertTrue(sidecar.is_file())
+        self.assertGreaterEqual(info["n_snapshot"], 1)
+        self.assertTrue(info["canister_phases"], info)

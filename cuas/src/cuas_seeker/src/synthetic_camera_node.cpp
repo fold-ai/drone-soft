@@ -26,6 +26,11 @@ SyntheticCameraNode::SyntheticCameraNode(const rclcpp::NodeOptions& options)
   declare_parameter("bird_el_offset_rad", 0.10);
   declare_parameter("fov_loss_after_lock_s", 0.0);
   declare_parameter("fov_loss_duration_s", 0.0);
+  declare_parameter("require_canister_launch", false);
+
+  require_canister_launch_ = get_parameter("require_canister_launch").as_bool();
+  canister_airborne_ = !require_canister_launch_;
+  canister_hatch_open_ = !require_canister_launch_;
 
   actors_.drone_visible = get_parameter("visible").as_bool();
   double wingspan = get_parameter("wingspan_m").as_double();
@@ -55,6 +60,12 @@ SyntheticCameraNode::SyntheticCameraNode(const rclcpp::NodeOptions& options)
   sub_seek_ = create_subscription<cuas_msgs::msg::SeekerMeasurement>(
       "/cuas/seeker/measurement", qos,
       std::bind(&SyntheticCameraNode::on_seeker, this, std::placeholders::_1));
+  if (require_canister_launch_) {
+    const auto qos_can = rclcpp::QoS(rclcpp::KeepLast(1)).reliable().transient_local();
+    sub_can_ = create_subscription<cuas_msgs::msg::CanisterStatus>(
+        "/cuas/canister/status", qos_can,
+        std::bind(&SyntheticCameraNode::on_canister, this, std::placeholders::_1));
+  }
   pub_ = create_publisher<sensor_msgs::msg::Image>("/camera/image_raw", qos);
   const double rate = std::max(10.0, get_parameter("rate_hz").as_double());
   timer_ = create_wall_timer(std::chrono::duration<double>(1.0 / rate),
@@ -77,6 +88,19 @@ void SyntheticCameraNode::on_seeker(const cuas_msgs::msg::SeekerMeasurement::Sha
   }
 }
 
+void SyntheticCameraNode::on_canister(const cuas_msgs::msg::CanisterStatus::SharedPtr msg) {
+  canister_hatch_open_ = msg->hatch_open;
+  canister_airborne_ = msg->airborne &&
+                       cuas::canister_allows_seeker_lock(static_cast<cuas::CanisterPhase>(msg->phase));
+}
+
+bool SyntheticCameraNode::seeker_lock_allowed() const {
+  if (!require_canister_launch_) {
+    return true;
+  }
+  return cuas::canister_allows_seeker_lock(canister_hatch_open_, canister_airborne_);
+}
+
 bool SyntheticCameraNode::drone_visible_now() const {
   if (!actors_.drone_visible) {
     return false;
@@ -90,12 +114,17 @@ bool SyntheticCameraNode::drone_visible_now() const {
 
 void SyntheticCameraNode::tick() {
   cuas_vision::SyntheticActors a = actors_;
-  a.drone_visible = drone_visible_now();
+  const bool sky_fov = seeker_lock_allowed();
+  a.tube_occluded = !sky_fov;
+  a.drone_visible = sky_fov && drone_visible_now();
+  if (!sky_fov) {
+    a.bird_enabled = false;
+  }
   if (lock_s_ >= 0.0 && !fov_loss_done_ && fov_loss_duration_s_ > 0.0) {
     const double age = now().seconds() - lock_s_;
     if (age >= fov_loss_after_lock_s_ + fov_loss_duration_s_) {
       fov_loss_done_ = true;
-      a.drone_visible = actors_.drone_visible;
+      a.drone_visible = sky_fov && actors_.drone_visible;
     }
   }
   const cv::Mat bgr = scene_.render(ownship_, have_tgt_ ? tgt_ : cuas::KinematicState{}, a);

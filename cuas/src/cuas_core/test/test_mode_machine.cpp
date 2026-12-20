@@ -183,6 +183,31 @@ TEST(ModeMachine, LostLockGoesCoastSeekerThenReacquire) {
   EXPECT_EQ(o.mode, Mode::Terminal);
 }
 
+TEST(ModeMachine, NoSeekerAcquireUntilCanisterAirborne) {
+  ModeConfig cfg;
+  cfg.r_seeker_min_m = 1.0;
+  ModeMachine mm(cfg);
+  auto in = base(0);
+  mm.step(in);
+  in.arm_takeoff_granted = true;
+  in.uplink_fresh = true;
+  in.canister_required = true;
+  in.canister_airborne = false;
+  in.seeker_lock = true;
+  in.seeker_range_m = 20.0;
+  in.seeker_quality = 0.9;
+  in.capture_ok = true;
+  auto o = mm.step(in);
+  EXPECT_EQ(o.mode, Mode::Designated);
+  EXPECT_FALSE(o.fire_ok);
+  EXPECT_FALSE(o.allow_offboard);
+  in.canister_airborne = true;
+  o = mm.step(in);
+  EXPECT_EQ(o.mode, Mode::Midcourse);
+  o = mm.step(in);
+  EXPECT_EQ(o.mode, Mode::Terminal);
+}
+
 TEST(ModeMachine, WaitsForCanisterThenMidcourse) {
   ModeMachine mm;
   auto in = base(0);

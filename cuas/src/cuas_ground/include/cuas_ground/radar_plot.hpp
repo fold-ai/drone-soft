@@ -42,9 +42,13 @@ struct RadarPlot {
 };
 
 inline constexpr double kStaleHorizonS = 0.5;
+inline constexpr double kOosmHorizonS = 0.40;  // Bar-Shalom 1-step lag buffer
 inline constexpr double kUasSigmaMinM = 1.0;
 inline constexpr double kUasSigmaMaxM = 3.0;
 inline constexpr double kUasSigmaDefaultM = 2.0;
 inline constexpr uint16_t kAsterixUdpPort = 45210;
+/// Rural NYPD SIL site origin (WGS-84) for CAT 062 I062/105 → NED.
+inline constexpr double kDefaultSiteLatDeg = 41.3915;
+inline constexpr double kDefaultSiteLonDeg = -74.6872;
 
 }  // namespace cuas_ground

@@ -13,6 +13,9 @@ SeekerMeasurement MockEoIrSeeker::sample(double t_s, const Ownship& own,
                                          const std::optional<KinematicState>& truth_target) {
   SeekerMeasurement m;
   m.t_s = t_s;
+  if (!cfg_.tube_fov_clear) {
+    return m;
+  }
   if (!own.valid || !truth_target.has_value()) {
     return m;
   }

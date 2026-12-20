@@ -122,7 +122,19 @@ ros2 launch cuas_bringup sil.launch.py use_vision:=true
 #   letterbox_style:=topleft input_scale:=1.0
 ```
 
-Without TensorRT or without an engine, `create_detector("auto")` falls back to OpenCV blob SIL. An explicit `yolox_tensorrt` backend with a missing engine is **null** (fail-closed), not a silent blob swap and not Ultralytics.
+Without TensorRT or without an engine, `create_detector("auto")` tries **onnxruntime SIL** (`yolox_ort`) on an `.onnx`, then OpenCV DNN, then the OpenCV blob SIL. An explicit `yolox_tensorrt` / `yolox_ort` backend with a missing model is **null** (fail-closed), not a silent blob swap and not Ultralytics.
+
+x86 SIL (this VM / CI — TensorRT is a stub here):
+
+```bash
+# After the export above:
+python3 cuas/tools/sil_yolox_ort.py \
+  --onnx /tmp/yolox_s_1280.onnx \
+  --dummy \
+  --class-layout coco --letterbox-style topleft --input-scale 1.0
+```
+
+Do **not** pass `--allow-x86-sil` and then copy the `.engine` to Orin. The portable artifact is the ONNX.
 
 ## 5. Do not
 

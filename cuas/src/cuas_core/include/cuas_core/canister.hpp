@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cuas_core/types.hpp"
+
 #include <cstdint>
 #include <string>
 
@@ -28,6 +30,29 @@ inline const char* canister_phase_name(CanisterPhase p) {
     case CanisterPhase::Abort: return "ABORT";
   }
   return "UNKNOWN";
+}
+
+/// Fail-closed tube FOV: no seeker lock until AIRBORNE (post-hatch, clear of tube).
+/// STOWED / INIT / READY / HATCH_OPEN / EJECT / ABORT / unknown cannot lock.
+inline bool canister_allows_seeker_lock(CanisterPhase p) {
+  return p == CanisterPhase::Airborne;
+}
+
+/// Hatch opening is not enough: camera still sees tube/rail until airborne.
+inline bool canister_allows_seeker_lock(bool hatch_open, bool airborne) {
+  return airborne && hatch_open;
+}
+
+inline void apply_tube_fov_lock_gate(SeekerMeasurement& m, bool allow) {
+  if (allow) {
+    return;
+  }
+  m.locked = false;
+  m.associated = false;
+  m.associated_track_id = 0;
+  m.quality = 0.0;
+  m.confirm_hits = 0;
+  m.in_fov = false;
 }
 
 struct CanisterConfig {

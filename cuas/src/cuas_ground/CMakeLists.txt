@@ -31,6 +31,7 @@ target_link_libraries(cuas_ground_ingest PUBLIC cuas_core::cuas_core)
 add_library(cuas_ground_logic
   src/designation_gate.cpp
   src/radar_source.cpp
+  src/sil_asterix.cpp
   src/station.cpp
   src/imm_ekf.cpp
   src/tracker.cpp
@@ -53,7 +54,10 @@ target_link_libraries(cuas_ground_lib cuas_ground_logic cuas_ground_ingest)
 add_executable(ground_node src/ground_main.cpp)
 target_link_libraries(ground_node cuas_ground_lib)
 
-install(TARGETS cuas_ground_ingest cuas_ground_logic cuas_ground_lib ground_node
+add_executable(sil_asterix_udp src/sil_asterix_udp_main.cpp)
+target_link_libraries(sil_asterix_udp cuas_ground_logic)
+
+install(TARGETS cuas_ground_ingest cuas_ground_logic cuas_ground_lib ground_node sil_asterix_udp
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION lib/${PROJECT_NAME}

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cuas_core/arm_gate.hpp"
+#include "cuas_core/canister.hpp"
 #include "cuas_core/fov_recapture.hpp"
 #include "cuas_core/fusion.hpp"
 #include "cuas_core/geofence.hpp"
