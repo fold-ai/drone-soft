@@ -2,6 +2,8 @@
 
 RF hop is packed UDP (cuas_radio). ROS 2 / Cyclone stays on the companion LAN.
 Default seeker is the GNC mock; use_vision:=true swaps in /camera/image_raw + blob/YOLOX.
+use_radio_bridge:=true is still a zero-impairment loopback. 10 km delay/jitter/loss:
+`ros2 launch cuas_bringup radio_sil.launch.py` (not live Silvus).
 ingest_mode:=sil_radar loops noisy CAT 048/062 (or JSON) through UDP :45210.
 
 Full ground→air chain (1–3 m drone lock, bird reject, FOV recapture):

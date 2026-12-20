@@ -1,0 +1,19 @@
+# Packed-UDP 10 km hop SIL. Not live Silvus.
+# Radio one-way budget (plans/nypd-c-uas-interceptor.plan.md §3.3): 20–40 ms.
+# Random 1% loss is tolerated; bursts > uplink_stale_s (0.25 s) enter COAST_UPLINK.
+sil_udp_emu:
+  listen: 127.0.0.1:45310
+  dest: 127.0.0.1:45311
+  delay_ms: 30.0
+  jitter_ms: 8.0
+  loss: 0.01
+  reorder: 0.02
+  control_port: 45319
+  seed: 1
+
+onboard_node:
+  ros__parameters:
+    uplink_stale_s: 0.25
+    t_coast_s: 2.0
+    t_coast_uplink_guide_s: 1.0
+    t_coast_uplink_abort_s: 2.0
