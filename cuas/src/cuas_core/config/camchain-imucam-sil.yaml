@@ -1,0 +1,51 @@
+# camchain-imucam-sil.yaml
+#
+# Kalibr-shaped cam–IMU chain for SIL only.
+# This is NOT the output of kalibr_calibrate_imu_camera.
+#
+# Cannot run real Kalibr without a camera: this host has no seeker / IMU bag,
+# no Aprilgrid, and no ROS1 Kalibr Docker run. Do not treat T_cam_imu below
+# as a measured lab calibration. Replace this file with camchain-imucam-<bag>.yaml
+# from ethz-asl/kalibr once a bench bag exists
+# (https://github.com/ethz-asl/kalibr/wiki/Yaml-formats).
+#
+# Frame (documented SIL, strapdown looking along body +X):
+#   IMU / PX4 body after SENS_BOARD_ROT: FRD  (X forward, Y right, Z down)
+#   Camera optical (Kalibr / ROS):         X right, Y down, Z out the lens
+#   T_cam_imu maps IMU coordinates into camera coordinates: p_c = T_cam_imu p_i
+#   T_imu_body = I  (EKF2 already reports at this IMU)
+#
+#   R_cam_imu = [[0, 1, 0],
+#                [0, 0, 1],
+#                [1, 0, 0]]
+#   Camera origin in IMU: +0.05 m forward, −0.02 m down (2 cm "up").
+#   t_cam = −R * t_imu_cam = [0, 0.02, −0.05] m
+#
+# timeshift_cam_imu: t_imu = t_cam + shift  (Kalibr). SIL has no hardware sync.
+
+cam0:
+  camera_model: pinhole
+  distortion_model: radtan
+  distortion_coeffs: [0.0, 0.0, 0.0, 0.0]
+  # fu fv pu pv  — 640×480 strapdown ~100°×70° (handover.yaml fov_az/el)
+  intrinsics: [268.6017, 343.3875, 320.0, 240.0]
+  resolution: [640, 480]
+  rostopic: /camera/image_raw
+  timeshift_cam_imu: 0.0
+  T_cam_imu:
+  - [0.0, 1.0, 0.0, 0.0]
+  - [0.0, 0.0, 1.0, 0.02]
+  - [1.0, 0.0, 0.0, -0.05]
+  - [0.0, 0.0, 0.0, 1.0]
+
+# Extra keys are not emitted by Kalibr. The loader reads them for the 3σ RSS
+# cue gate. Drop this block when a measured camchain is dropped in.
+cuas_sil:
+  measured: false
+  source: sil_placeholder
+  reason: no camera on this host; cannot run kalibr_calibrate_imu_camera
+  T_imu_body: identity
+  sigma_radar_rad: 0.008726646  # 0.5° EchoShield-class 1σ
+  sigma_yaw_rad: 0.003490659    # 0.2° dual-GNSS SIL 1σ (not mag)
+  sigma_extrinsics_rad: 0.005235988  # 0.3° CAD residual 1σ
+  k_sigma: 3.0

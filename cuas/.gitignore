@@ -10,6 +10,8 @@ __pycache__/
 *.swp
 .DS_Store
 *.mcap
+*.mcap.sha256
+*.sha256
 *.bag
 .cache/
 compile_commands.json

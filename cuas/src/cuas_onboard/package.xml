@@ -3,7 +3,7 @@
 <package format="3">
   <name>cuas_onboard</name>
   <version>0.1.0</version>
-  <description>Interceptor companion: fusion, mode machine, PN/APN, payload proxy.</description>
+  <description>Interceptor companion: fusion, mode machine, PN/APN, payload proxy, SIL MCU inhibit.</description>
   <maintainer email="autonomy@nypd.example">NYPD C-UAS Autonomy</maintainer>
   <license>Apache-2.0</license>
 

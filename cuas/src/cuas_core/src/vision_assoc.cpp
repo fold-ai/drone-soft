@@ -1,5 +1,7 @@
 #include "cuas_core/vision_assoc.hpp"
 
+#include "cuas_core/kalibr_camchain.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -12,15 +14,20 @@ AssocResult associate_to_uplink(const std::vector<ImageDetection>& dets, const P
   if (!cue.valid || dets.empty()) {
     return best;
   }
-  const double az_cam_cue = cue.az_rad - cue.yaw_rad;
   double u_cue = cam.cx;
   double v_cue = cam.cy;
-  if (!cam.project(az_cam_cue, cue.el_rad, u_cue, v_cue)) {
+  if (!project_cue_to_image(cue, cfg.camchain, cam, u_cue, v_cue)) {
     // Off FOV: do not associate. Reacquire yaws toward predicted LOS instead.
     return best;
   }
-  const double su2 = std::max(cfg.sigma_px * cfg.sigma_px, 1.0);
+  const CueGate gate = rss_cue_gate(cam, cfg.camchain);
+  const double su = std::max(cfg.sigma_px, 1.0);
+  const double su2 = su * su;
   const double sv2 = su2;
+
+  Ownship own_yaw;
+  own_yaw.valid = true;
+  own_yaw.yaw_rad = cue.yaw_rad;
 
   AssocResult second;
   for (const auto& d : dets) {
@@ -31,17 +38,19 @@ AssocResult associate_to_uplink(const std::vector<ImageDetection>& dets, const P
         d.class_id == static_cast<uint8_t>(Classification::Bird)) {
       continue;  // person inhibit; bird = no-fire / reject lock
     }
-    double az_cam = 0.0;
-    double el_cam = 0.0;
-    cam.unproject(d.u, d.v, az_cam, el_cam);
-    const double az_ned = az_cam + cue.yaw_rad;
-    const double el_ned = el_cam;
+    double az_ned = 0.0;
+    double el_ned = 0.0;
+    unproject_to_ned(cam, cfg.camchain, own_yaw, d.u, d.v, az_ned, el_ned);
     const double res = angular_separation(az_ned, el_ned, cue.az_rad, cue.el_rad);
     const double du = d.u - u_cue;
     const double dv = d.v - v_cue;
     const double nis = (du * du) / su2 + (dv * dv) / sv2;
+    const bool in_rss = in_rss_cue_gate(d.u, d.v, u_cue, v_cue, gate) || res <= gate.gate_rad;
     const bool in_chi = nis <= cfg.nis_gate;
     const bool in_ang = res <= cfg.los_gate_rad;
+    if (!in_rss) {
+      continue;
+    }
     if (!in_chi && !in_ang) {
       continue;
     }

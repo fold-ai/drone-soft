@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <numbers>
+#include <vector>
 
 namespace cuas_ground {
 namespace {
@@ -163,15 +165,124 @@ bool skip_fx(const uint8_t* p, size_t n, size_t* i) {
   return false;
 }
 
+bool skip_explicit(const uint8_t* p, size_t n, size_t* i) {
+  if (*i >= n) {
+    return false;
+  }
+  const uint8_t len = p[*i];
+  if (len < 1 || *i + static_cast<size_t>(len) > n) {
+    return false;
+  }
+  *i += static_cast<size_t>(len);
+  return true;
+}
+
+bool skip_n(const uint8_t* p, size_t n, size_t* i, size_t k) {
+  (void)p;
+  if (*i + k > n) {
+    return false;
+  }
+  *i += k;
+  return true;
+}
+
+/// Compound primary (FX bitmap) then one fixed-size subfield per set bit.
+bool skip_compound_fixed(const uint8_t* p, size_t n, size_t* i, size_t sub_len) {
+  std::vector<int> present;
+  int base = 0;
+  while (*i < n) {
+    const uint8_t b = p[(*i)++];
+    for (int bit = 7; bit >= 1; --bit) {
+      if (b & (1u << bit)) {
+        present.push_back(base + (7 - bit));
+      }
+    }
+    if ((b & 0x01) == 0) {
+      break;
+    }
+    base += 7;
+    if (base > 70) {
+      return false;
+    }
+  }
+  return skip_n(p, n, i, present.size() * sub_len);
+}
+
+/// Compound primary then per-subfield sizes (0-indexed). size -1 = FX-extended.
+bool skip_compound_sizes(const uint8_t* p, size_t n, size_t* i, const int* sizes, int nsizes) {
+  std::vector<int> present;
+  int base = 0;
+  while (*i < n) {
+    const uint8_t b = p[(*i)++];
+    for (int bit = 7; bit >= 1; --bit) {
+      if (b & (1u << bit)) {
+        present.push_back(base + (7 - bit));
+      }
+    }
+    if ((b & 0x01) == 0) {
+      break;
+    }
+    base += 7;
+    if (base > 70) {
+      return false;
+    }
+  }
+  for (int idx : present) {
+    if (idx < 0 || idx >= nsizes) {
+      return false;
+    }
+    const int sz = sizes[idx];
+    if (sz < 0) {
+      if (!skip_fx(p, n, i)) {
+        return false;
+      }
+    } else if (sz > 0) {
+      if (!skip_n(p, n, i, static_cast<size_t>(sz))) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+int32_t rd_be32_signed(const uint8_t* p) {
+  const uint32_t u = (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) | (uint32_t(p[2]) << 8) |
+                     uint32_t(p[3]);
+  return static_cast<int32_t>(u);
+}
+
+void wgs84_to_ned(double lat_deg, double lon_deg, cuas::Vec3* p_ned) {
+  const double dlat = (lat_deg - kDefaultSiteLatDeg) * (std::numbers::pi / 180.0);
+  const double dlon = (lon_deg - kDefaultSiteLonDeg) * (std::numbers::pi / 180.0);
+  const double lat0 = kDefaultSiteLatDeg * (std::numbers::pi / 180.0);
+  constexpr double kRe = 6378137.0;
+  p_ned->x() = dlat * kRe;
+  p_ned->y() = dlon * kRe * std::cos(lat0);
+}
+
 }  // namespace
+
+std::vector<uint8_t> concat_asterix(const std::vector<std::vector<uint8_t>>& records) {
+  std::vector<uint8_t> out;
+  size_t n = 0;
+  for (const auto& r : records) {
+    n += r.size();
+  }
+  out.reserve(n);
+  for (const auto& r : records) {
+    out.insert(out.end(), r.begin(), r.end());
+  }
+  return out;
+}
 
 std::vector<uint8_t> encode_cat048(const RadarPlot& plot) {
   std::vector<uint8_t> rec;
-  rec.reserve(40);
+  rec.reserve(56);
   wr_u8(rec, kCat048);
   wr_be16(rec, 0);
-  const int frns[] = {1, 2, 3, 4, 11, 19, 20};
-  write_fspec(rec, frns, 7);
+  // FRN order: 010,140,020,040,130,161,042,200,170,110,120
+  const int frns[] = {1, 2, 3, 4, 7, 11, 12, 13, 14, 19, 20};
+  write_fspec(rec, frns, 11);
 
   wr_u8(rec, plot.sac);
   wr_u8(rec, plot.sic);
@@ -181,9 +292,17 @@ std::vector<uint8_t> encode_cat048(const RadarPlot& plot) {
   double range = plot.range_m;
   double az = plot.az_rad;
   double el = plot.el_rad;
+  cuas::Vec3 p = plot.p_ned;
   if (plot.cartesian_valid && !plot.polar_valid) {
-    cuas::az_el_from_los(plot.p_ned, az, el);
-    range = plot.p_ned.norm();
+    cuas::az_el_from_los(p, az, el);
+    range = p.norm();
+  } else if (plot.polar_valid && !plot.cartesian_valid) {
+    p = cuas::los_from_az_el(az, el) * range;
+  } else if (plot.cartesian_valid) {
+    if (!plot.polar_valid) {
+      cuas::az_el_from_los(p, az, el);
+      range = p.norm();
+    }
   }
   const uint16_t rho = static_cast<uint16_t>(
       std::clamp(std::round(range / kRhoLsbM), 0.0, 65535.0));
@@ -195,7 +314,32 @@ std::vector<uint8_t> encode_cat048(const RadarPlot& plot) {
   wr_be16(rec, rho);
   wr_be16(rec, theta);
 
+  // I048/130 SAM (amplitude) as SNR dB, signed.
+  wr_u8(rec, 0x20);  // SAM present, FX=0
+  const int sam = static_cast<int>(std::clamp(std::lround(plot.snr_db), -128L, 127L));
+  wr_u8(rec, static_cast<uint8_t>(sam));
+
   wr_be16(rec, static_cast<uint16_t>(plot.track_id & 0x3FFFu));
+
+  // I048/042 cartesian, LSB 1/128 NM, X=east Y=north
+  const double cart_lsb = kNmToM / 128.0;
+  wr_be16(rec, static_cast<uint16_t>(sat_i16(p.y() / cart_lsb)));
+  wr_be16(rec, static_cast<uint16_t>(sat_i16(p.x() / cart_lsb)));
+
+  // I048/200 polar velocity
+  double gs = 0.0;
+  double hdg = 0.0;
+  if (plot.velocity_valid) {
+    gs = std::hypot(plot.v_ned.x(), plot.v_ned.y());
+    hdg = std::atan2(plot.v_ned.y(), plot.v_ned.x());
+    if (hdg < 0.0) {
+      hdg += 2.0 * std::numbers::pi;
+    }
+  }
+  wr_be16(rec, static_cast<uint16_t>(std::clamp(std::round(gs / kGsLsbMps), 0.0, 65535.0)));
+  wr_be16(rec, static_cast<uint16_t>(std::lround(hdg / kThetaLsbRad) & 0xFFFF));
+
+  wr_u8(rec, 0x00);  // I048/170 CNF=confirmed, FX=0
 
   double height_m = 0.0;
   if (plot.cartesian_valid) {
@@ -221,8 +365,8 @@ std::vector<uint8_t> encode_cat062(const RadarPlot& plot) {
   rec.reserve(48);
   wr_u8(rec, kCat062);
   wr_be16(rec, 0);
-  const int frns[] = {1, 3, 5, 6, 11, 12, 17, 19};
-  write_fspec(rec, frns, 8);
+  const int frns[] = {1, 3, 5, 6, 11, 12, 16, 17, 19};
+  write_fspec(rec, frns, 9);
 
   wr_u8(rec, plot.sac);
   wr_u8(rec, plot.sic);
@@ -250,6 +394,11 @@ std::vector<uint8_t> encode_cat062(const RadarPlot& plot) {
     status = 0x02;  // CNF=1 tentative
   }
   wr_u8(rec, status);
+
+  // I062/136 measured FL (FRN 16) before geometric altitude (FRN 17).
+  constexpr double kFlLsbM = 0.25 * 100.0 * kFtToM;
+  const int16_t fl = sat_i16((-p.z()) / kFlLsbM);
+  wr_be16(rec, static_cast<uint16_t>(fl));
 
   const int16_t alt = sat_i16((-p.z()) / kI062AltLsbM);
   wr_be16(rec, static_cast<uint16_t>(alt));
@@ -318,11 +467,37 @@ bool decode_cat048(const uint8_t* item, size_t n, const std::vector<int>& frns, 
         }
         i += 2;
         break;
-      case 7:  // I048/130 compound — primary FX + one octet per set bit (approx)
-        if (!skip_fx(item, n, &i)) {
-          return false;
+      case 7: {  // I048/130 plot characteristics (SAM → snr_db)
+        size_t j = i;
+        std::vector<int> subs;
+        int base = 0;
+        while (j < n) {
+          const uint8_t b = item[j++];
+          for (int bit = 7; bit >= 1; --bit) {
+            if (b & (1u << bit)) {
+              subs.push_back(base + (7 - bit));
+            }
+          }
+          if ((b & 0x01) == 0) {
+            break;
+          }
+          base += 7;
+          if (base > 21) {
+            return false;
+          }
+        }
+        i = j;
+        for (int idx : subs) {
+          if (!need(1)) {
+            return false;
+          }
+          if (idx == 2) {  // SAM
+            plot->snr_db = static_cast<float>(static_cast<int8_t>(item[i]));
+          }
+          i += 1;
         }
         break;
+      }
       case 8:
         if (!need(3)) {
           return false;
@@ -455,6 +630,42 @@ bool decode_cat048(const uint8_t* item, size_t n, const std::vector<int>& frns, 
         }
         i += 2;
         break;
+      case 22:  // I048/260 ACAS RA
+        if (!need(7)) {
+          return false;
+        }
+        i += 7;
+        break;
+      case 23:
+        if (!need(1)) {
+          return false;
+        }
+        i += 1;
+        break;
+      case 24:
+        if (!need(2)) {
+          return false;
+        }
+        i += 2;
+        break;
+      case 25:
+        if (!need(1)) {
+          return false;
+        }
+        i += 1;
+        break;
+      case 26:
+        if (!need(2)) {
+          return false;
+        }
+        i += 2;
+        break;
+      case 27:
+      case 28:
+        if (!skip_explicit(item, n, &i)) {
+          return false;
+        }
+        break;
       default:
         return false;
     }
@@ -501,12 +712,21 @@ bool decode_cat062(const uint8_t* item, size_t n, const std::vector<int>& frns, 
         plot->t_valid_s = static_cast<double>(rd_be24(item + i)) * kTodLsbS;
         i += 3;
         break;
-      case 4:  // WGS-84 — skip 8 bytes; SIL uses site Cartesian
+      case 4: {  // I062/105 WGS-84, LSB 180/2^25 deg
         if (!need(8)) {
           return false;
         }
+        constexpr double kDegLsb = 180.0 / 33554432.0;
+        const double lat = static_cast<double>(rd_be32_signed(item + i)) * kDegLsb;
+        const double lon = static_cast<double>(rd_be32_signed(item + i + 4)) * kDegLsb;
+        if (!plot->cartesian_valid) {
+          wgs84_to_ned(lat, lon, &plot->p_ned);
+          plot->cartesian_valid = true;
+          have_pos = true;
+        }
         i += 8;
         break;
+      }
       case 5: {
         if (!need(6)) {
           return false;
@@ -548,11 +768,15 @@ bool decode_cat062(const uint8_t* item, size_t n, const std::vector<int>& frns, 
         }
         i += 7;
         break;
-      case 10:
-        if (!skip_fx(item, n, &i)) {
+      case 10: {  // I062/380 aircraft-derived / Mode S (compound)
+        // Sizes: EUROCONTROL CAT 062 ed. 1.18 I062/380 subfields 1–25.
+        static const int k380[] = {3,  6,  2, 2, 2, 2, 1, -1, 2, 2, 2, 2, 2,
+                                   2,  1,  2, 2, 7, 2, 2, 1, 2, 2, 2, 2};
+        if (!skip_compound_sizes(item, n, &i, k380, 25)) {
           return false;
         }
         break;
+      }
       case 11:
         if (!need(2)) {
           return false;
@@ -571,9 +795,13 @@ bool decode_cat062(const uint8_t* item, size_t n, const std::vector<int>& frns, 
         plot->quality = (st & 0x02) ? cuas::TrackQuality::Coasting : cuas::TrackQuality::Confirmed;
         break;
       }
-      case 13:
-      case 15:
-        if (!skip_fx(item, n, &i)) {
+      case 13:  // I062/290 system track update ages
+        if (!skip_compound_fixed(item, n, &i, 1)) {
+          return false;
+        }
+        break;
+      case 15:  // I062/295 track data ages
+        if (!skip_compound_fixed(item, n, &i, 1)) {
           return false;
         }
         break;
@@ -614,11 +842,13 @@ bool decode_cat062(const uint8_t* item, size_t n, const std::vector<int>& frns, 
         i += 2;
         break;
       }
-      case 20:
-        if (!skip_fx(item, n, &i)) {
+      case 20: {  // I062/390 flight-plan related (compound)
+        static const int k390[] = {2, 7, 4, 1, 4, 1, 4, 2, 2, 2, 2, 2, 1, 2, 2, 2, 4, 2};
+        if (!skip_compound_sizes(item, n, &i, k390, 18)) {
           return false;
         }
         break;
+      }
       case 21: {
         if (!need(1)) {
           return false;
@@ -633,6 +863,43 @@ bool decode_cat062(const uint8_t* item, size_t n, const std::vector<int>& frns, 
           return false;
         }
         i += 1;
+        break;
+      case 23:
+        if (!need(2)) {
+          return false;
+        }
+        i += 2;
+        break;
+      case 24: {  // I062/510 composed track number, 1+rep*3? primary 3 then FX
+        if (!need(3)) {
+          return false;
+        }
+        i += 3;
+        while (i > 0 && (item[i - 1] & 0x01) != 0) {
+          if (!need(3)) {
+            return false;
+          }
+          i += 3;
+        }
+        break;
+      }
+      case 25:  // I062/500 estimated accuracies (compound, mixed)
+        if (!skip_compound_fixed(item, n, &i, 2)) {
+          return false;
+        }
+        break;
+      case 26:  // I062/340 measured information (compound)
+        if (!skip_compound_fixed(item, n, &i, 2)) {
+          return false;
+        }
+        break;
+      case 27:
+        break;
+      case 28:
+      case 29:
+        if (!skip_explicit(item, n, &i)) {
+          return false;
+        }
         break;
       default:
         return false;

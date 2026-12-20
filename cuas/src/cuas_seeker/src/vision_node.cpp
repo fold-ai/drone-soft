@@ -1,14 +1,19 @@
 #include "cuas_seeker/vision_node.hpp"
 
+#include "cuas_core/kalibr_camchain.hpp"
 #include "cuas_core/kinematics.hpp"
 #include "cuas_onboard/conversions.hpp"
 
+#include <ament_index_cpp/get_package_share_directory.hpp>
 #include <opencv2/imgproc.hpp>
+
+#include <exception>
+#include <string>
 
 namespace cuas_seeker {
 
 VisionNode::VisionNode(const rclcpp::NodeOptions& options) : rclcpp::Node("cuas_seeker", options) {
-  declare_parameter("backend", std::string("opencv_blob"));  // opencv_blob | yolox_onnx | yolox_tensorrt
+  declare_parameter("backend", std::string("opencv_blob"));  // opencv_blob | yolox_ort | yolox_onnx | yolox_tensorrt
   declare_parameter("model_path", std::string(""));
   declare_parameter("width", 640);
   declare_parameter("height", 480);
@@ -29,10 +34,43 @@ VisionNode::VisionNode(const rclcpp::NodeOptions& options) : rclcpp::Node("cuas_
   declare_parameter("lock_min_box_side_px", 6.0);
   declare_parameter("lock_min_box_area_px", 64.0);
   declare_parameter("lock_quality_min", 0.6);
+  declare_parameter("camchain_yaml", std::string(""));
+  declare_parameter("require_canister_launch", false);
+
+  require_canister_launch_ = get_parameter("require_canister_launch").as_bool();
+  canister_airborne_ = !require_canister_launch_;
+  canister_hatch_open_ = !require_canister_launch_;
 
   cam_ = cuas::CameraModel::from_fov(get_parameter("width").as_int(), get_parameter("height").as_int(),
                                      get_parameter("fov_az_rad").as_double(),
                                      get_parameter("fov_el_rad").as_double());
+  cuas::KalibrCamchain camchain = cuas::sil_placeholder_camchain();
+  std::string camchain_path = get_parameter("camchain_yaml").as_string();
+  if (camchain_path.empty()) {
+    try {
+      camchain_path = ament_index_cpp::get_package_share_directory("cuas_core") +
+                      "/config/camchain-imucam-sil.yaml";
+    } catch (const std::exception&) {
+      camchain_path.clear();
+    }
+  }
+  if (!camchain_path.empty()) {
+    std::string err;
+    if (cuas::load_kalibr_camchain(camchain_path, &camchain, &err)) {
+      cam_ = cuas::camera_from_camchain(camchain);
+      RCLCPP_INFO(get_logger(), "Loaded Kalibr-shaped camchain %s (measured=%s)",
+                  camchain_path.c_str(), camchain.measured ? "true" : "false");
+      if (!camchain.measured) {
+        RCLCPP_WARN(get_logger(),
+                    "T_cam_imu is a SIL placeholder; cannot run Kalibr without a camera (%s)",
+                    camchain.reason.c_str());
+      }
+    } else {
+      RCLCPP_WARN(get_logger(), "camchain load failed (%s); using compiled SIL T_cam_imu",
+                  err.c_str());
+      camchain = cuas::sil_placeholder_camchain();
+    }
+  }
   dnn_idle_in_midcourse_ = get_parameter("dnn_idle_in_midcourse").as_bool();
   gates_.r_seeker_min_m = get_parameter("r_seeker_min_m").as_double();
   gates_.r_seeker_lock_m = get_parameter("r_seeker_lock_m").as_double();
@@ -55,6 +93,7 @@ VisionNode::VisionNode(const rclcpp::NodeOptions& options) : rclcpp::Node("cuas_
   cfg.cam = cam_;
   cfg.gates = gates_;
   cfg.handover = cuas::handover_from_gates(gates_);
+  cfg.handover.camchain = camchain;
   cfg.lock.min_conf = static_cast<float>(get_parameter("lock_min_conf").as_double());
   cfg.lock.min_box_side_px = static_cast<float>(get_parameter("lock_min_box_side_px").as_double());
   cfg.lock.min_box_area_px = static_cast<float>(get_parameter("lock_min_box_area_px").as_double());
@@ -75,12 +114,31 @@ VisionNode::VisionNode(const rclcpp::NodeOptions& options) : rclcpp::Node("cuas_
   sub_des_ = create_subscription<cuas_msgs::msg::TargetDesignation>(
       "/cuas/ground/target_designation", rclcpp::QoS(1).reliable().transient_local(),
       std::bind(&VisionNode::on_des, this, std::placeholders::_1));
+  if (require_canister_launch_) {
+    const auto qos_can = rclcpp::QoS(rclcpp::KeepLast(1)).reliable().transient_local();
+    sub_can_ = create_subscription<cuas_msgs::msg::CanisterStatus>(
+        "/cuas/canister/status", qos_can,
+        std::bind(&VisionNode::on_canister, this, std::placeholders::_1));
+  }
   pub_meas_ = create_publisher<cuas_msgs::msg::SeekerMeasurement>("/cuas/seeker/measurement", qos);
   pub_cue_ = create_publisher<cuas_msgs::msg::SeekerMeasurement>("/cuas/seeker/cue", qos);
 }
 
 void VisionNode::on_des(const cuas_msgs::msg::TargetDesignation::SharedPtr msg) {
   track_id_ = msg->track_id;
+}
+
+void VisionNode::on_canister(const cuas_msgs::msg::CanisterStatus::SharedPtr msg) {
+  canister_hatch_open_ = msg->hatch_open;
+  canister_airborne_ = msg->airborne &&
+                       cuas::canister_allows_seeker_lock(static_cast<cuas::CanisterPhase>(msg->phase));
+}
+
+bool VisionNode::seeker_lock_allowed() const {
+  if (!require_canister_launch_) {
+    return true;
+  }
+  return cuas::canister_allows_seeker_lock(canister_hatch_open_, canister_airborne_);
 }
 
 void VisionNode::on_ownship(const cuas_msgs::msg::OwnshipState::SharedPtr msg) {
@@ -136,7 +194,9 @@ void VisionNode::on_image(const sensor_msgs::msg::Image::SharedPtr msg) {
   const bool run_det = true;  // 3σ cue crop is inside the detector for blob SIL
   (void)dnn_idle_in_midcourse_;
   const double t = cuas_onboard::stamp_to_s(msg->header.stamp);
-  const auto s = pipe_->process(bgr, t, cue, run_det);
+  const bool allow_lock = seeker_lock_allowed();
+  auto s = pipe_->process(bgr, t, cue, run_det, allow_lock);
+  cuas::apply_tube_fov_lock_gate(s, allow_lock);
 
   cuas_msgs::msg::SeekerMeasurement m;
   m.header.stamp = msg->header.stamp;

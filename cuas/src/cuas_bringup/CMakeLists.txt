@@ -12,7 +12,14 @@ install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../../ground_ui/index.html
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../../ground_ui/dist
   DESTINATION share/${PROJECT_NAME}/operator
 )
-install(PROGRAMS scripts/operator_panel.py scripts/px4_sitl_x500.sh
+install(PROGRAMS
+  scripts/operator_panel.py
+  scripts/record_cop_mcap.py
+  scripts/px4_sitl_x500.sh
+  DESTINATION lib/${PROJECT_NAME}
+)
+# Importable as `cop_mcap` next to the recorder (no ament_cmake_python required).
+install(FILES cuas_bringup/cop_mcap.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
@@ -23,6 +30,7 @@ if(BUILD_TESTING)
     add_launch_test(test/test_lock_proof.py TARGET test_lock_proof TIMEOUT 90)
     add_launch_test(test/test_lock_proof_bird.py TARGET test_lock_proof_bird TIMEOUT 90)
     add_launch_test(test/test_lock_proof_coast.py TARGET test_lock_proof_coast TIMEOUT 90)
+    add_launch_test(test/test_radio_sil.py TARGET test_radio_sil TIMEOUT 90)
     add_launch_test(test/test_e2e.py TARGET test_e2e TIMEOUT 90)
     add_launch_test(test/test_container.py TARGET test_container TIMEOUT 90)
     add_launch_test(test/test_gz_l1.py TARGET test_gz_l1 TIMEOUT 90)
@@ -32,6 +40,7 @@ if(BUILD_TESTING)
   if(ament_cmake_pytest_FOUND)
     ament_add_pytest_test(test_lock_proof_pixels test/test_lock_proof_pixels.py)
     ament_add_pytest_test(test_operator_panel test/test_operator_panel.py)
+    ament_add_pytest_test(test_cop_mcap test/test_cop_mcap.py)
   endif()
 endif()
 

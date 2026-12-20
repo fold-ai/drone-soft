@@ -8,7 +8,8 @@ Scenarios (arg `scenario`):
   bird_size     — vision L0, 0.25 m span (bird-sized, production px gate)
   turn_hold     — target coordinated turn; lock must hold ≥ 2 s
   fov_reacquire — strapdown (not slaved); crossing exit, yaw to predicted LOS
-  uplink_coast  — dropout then restore (COAST_UPLINK → MIDCOURSE)
+  uplink_coast  — ground mute then restore (COAST_UPLINK → MIDCOURSE)
+                  Packed-UDP delay/jitter/loss + BURST: radio_sil.launch.py
 
 X500 / mock kinematics are the SIL mule, not the 10 km tailsitter.
 """
@@ -16,6 +17,7 @@ X500 / mock kinematics are the SIL mule, not the 10 km tailsitter.
 from __future__ import annotations
 
 import os
+import sys
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -23,6 +25,9 @@ from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, Opaq
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+
+sys.path.insert(0, os.path.dirname(__file__))
+from mcu_payload import mcu_and_payload_nodes  # noqa: E402
 
 _SCENARIOS = {
     "nominal": {
@@ -113,8 +118,7 @@ def _build(context, *args, **kwargs):
         ),
         Node(package="cuas_onboard", executable="onboard_node", name="onboard_node",
              output="screen", parameters=[onboard_params]),
-        Node(package="cuas_onboard", executable="payload_proxy_node", name="payload_proxy",
-             output="screen"),
+        *mcu_and_payload_nodes(),
     ]
     if seeker_on:
         nodes.append(

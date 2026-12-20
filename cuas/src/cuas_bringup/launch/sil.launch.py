@@ -2,6 +2,9 @@
 
 RF hop is packed UDP (cuas_radio). ROS 2 / Cyclone stays on the companion LAN.
 Default seeker is the GNC mock; use_vision:=true swaps in /camera/image_raw + blob/YOLOX.
+use_radio_bridge:=true is still a zero-impairment loopback. 10 km delay/jitter/loss:
+`ros2 launch cuas_bringup radio_sil.launch.py` (not live Silvus).
+ingest_mode:=sil_radar loops noisy CAT 048/062 (or JSON) through UDP :45210.
 
 PX4: OffboardSetpoint → uXRCE-DDS `/fmu/in/*` (virtual mock, or real SITL).
 `px4_backend:=sink` keeps the old point-mass node. `px4_backend:=none` if
@@ -12,6 +15,7 @@ Full ground→air chain (1–3 m drone lock, bird reject, FOV recapture):
 """
 
 import os
+import sys
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -21,6 +25,9 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+
+sys.path.insert(0, os.path.dirname(__file__))
+from mcu_payload import mcu_and_payload_nodes  # noqa: E402
 
 
 def generate_launch_description() -> LaunchDescription:
@@ -49,6 +56,7 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("ingest_mode", default_value="synthetic"),
             DeclareLaunchArgument("inject_bird", default_value="false"),
             DeclareLaunchArgument("uas_sigma_m", default_value="2.0"),
+            DeclareLaunchArgument("sil_asterix_cat", default_value="62"),
             DeclareLaunchArgument("use_operator_panel", default_value="false"),
             DeclareLaunchArgument("operator_port", default_value="8088"),
             DeclareLaunchArgument(
@@ -108,12 +116,7 @@ def generate_launch_description() -> LaunchDescription:
                 ],
                 condition=UnlessCondition(use_radio_bridge),
             ),
-            Node(
-                package="cuas_onboard",
-                executable="payload_proxy_node",
-                name="payload_proxy",
-                output="screen",
-            ),
+            *mcu_and_payload_nodes(),
             Node(
                 package="cuas_seeker",
                 executable="mock_seeker_node",
@@ -169,7 +172,9 @@ def generate_launch_description() -> LaunchDescription:
                         "ingest_mode": ingest_mode,
                         "inject_bird": ParameterValue(inject_bird, value_type=bool),
                         "uas_sigma_m": ParameterValue(uas_sigma_m, value_type=float),
-                        "radar_source": "synthetic",
+                        "sil_asterix_cat": LaunchConfiguration("sil_asterix_cat"),
+                        "radar_source": ingest_mode,
+                        "radar_udp_port": 45210,
                         "http_port": ParameterValue(LaunchConfiguration("http_port"), value_type=int),
                     }
                 ],

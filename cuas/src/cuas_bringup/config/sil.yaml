@@ -33,8 +33,9 @@ ground_node:
     ingest_mode: synthetic   # synthetic | sil_radar | udp
     uas_sigma_m: 2.0         # SIL UAS plot 1σ, clamped 1–3 m
     inject_bird: false
+    sil_asterix_cat: "62"    # 48 | 62 | json (used when ingest_mode:=sil_radar)
     bird_track_id: 99
-    radar_udp_port: 0        # ASTERIX CAT 048/062 or JSON plots; 0 = off
+    radar_udp_port: 45210    # ASTERIX CAT 048/062 or JSON plots
 
 mock_seeker:
   ros__parameters:
