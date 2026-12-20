@@ -137,9 +137,11 @@ void OnboardNode::on_track(const cuas_msgs::msg::TrackUpdate::SharedPtr msg) {
 
 void OnboardNode::on_seeker(const cuas_msgs::msg::SeekerMeasurement::SharedPtr msg) {
   seeker_ = from_msg(*msg);
+  const bool allow = !require_canister_launch_ || canister_airborne_;
+  cuas::apply_tube_fov_lock_gate(seeker_, allow);
   fusion_.ingest_seeker(seeker_);
   const uint64_t des_id = designation_ ? designation_->track_id : 0;
-  if (cuas::latch_last_seeker(seeker_, des_id, &last_good_seeker_)) {
+  if (allow && cuas::latch_last_seeker(seeker_, des_id, &last_good_seeker_)) {
     have_last_good_seeker_ = true;
   }
 }
@@ -149,7 +151,8 @@ void OnboardNode::on_ownship(const cuas_msgs::msg::OwnshipState::SharedPtr msg) 
 }
 
 void OnboardNode::on_canister(const cuas_msgs::msg::CanisterStatus::SharedPtr msg) {
-  canister_airborne_ = msg->airborne;
+  canister_airborne_ = msg->airborne && msg->hatch_open &&
+                       cuas::canister_allows_seeker_lock(static_cast<cuas::CanisterPhase>(msg->phase));
 }
 
 void OnboardNode::on_inhibits(const cuas_msgs::msg::SafetyInhibits::SharedPtr msg) {

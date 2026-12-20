@@ -13,13 +13,18 @@ MockSeekerNode::MockSeekerNode(const rclcpp::NodeOptions& options)
   declare_parameter("track_id", static_cast<int64_t>(42));
   declare_parameter("gimbal_slaved", true);
   declare_parameter("classification", 1);  // 1=UAS, 2=bird, 4=person
+  declare_parameter("require_canister_launch", false);
 
   enabled_ = get_parameter("enabled").as_bool();
   track_id_ = static_cast<uint64_t>(get_parameter("track_id").as_int());
+  require_canister_launch_ = get_parameter("require_canister_launch").as_bool();
+  canister_airborne_ = !require_canister_launch_;
+  canister_hatch_open_ = !require_canister_launch_;
 
   cuas::MockEoIrConfig cfg;
   cfg.lock_range_m = get_parameter("lock_range_m").as_double();
   cfg.gimbal_slaved = get_parameter("gimbal_slaved").as_bool();
+  cfg.tube_fov_clear = seeker_lock_allowed();
   seeker_ = cuas::MockEoIrSeeker(cfg);
 
   const auto qos = rclcpp::QoS(20).best_effort();
@@ -27,6 +32,12 @@ MockSeekerNode::MockSeekerNode(const rclcpp::NodeOptions& options)
       "/cuas/px4/ownship", qos, std::bind(&MockSeekerNode::on_ownship, this, std::placeholders::_1));
   sub_truth_ = create_subscription<cuas_msgs::msg::OwnshipState>(
       "/cuas/ground/truth_target", qos, std::bind(&MockSeekerNode::on_truth, this, std::placeholders::_1));
+  if (require_canister_launch_) {
+    const auto qos_can = rclcpp::QoS(rclcpp::KeepLast(1)).reliable().transient_local();
+    sub_can_ = create_subscription<cuas_msgs::msg::CanisterStatus>(
+        "/cuas/canister/status", qos_can,
+        std::bind(&MockSeekerNode::on_canister, this, std::placeholders::_1));
+  }
   pub_ = create_publisher<cuas_msgs::msg::SeekerMeasurement>("/cuas/seeker/measurement", qos);
 
   const double rate = std::max(10.0, get_parameter("rate_hz").as_double());
@@ -49,6 +60,19 @@ void MockSeekerNode::on_truth(const cuas_msgs::msg::OwnshipState::SharedPtr msg)
   truth_ = s;
 }
 
+void MockSeekerNode::on_canister(const cuas_msgs::msg::CanisterStatus::SharedPtr msg) {
+  canister_hatch_open_ = msg->hatch_open;
+  canister_airborne_ = msg->airborne &&
+                       cuas::canister_allows_seeker_lock(static_cast<cuas::CanisterPhase>(msg->phase));
+}
+
+bool MockSeekerNode::seeker_lock_allowed() const {
+  if (!require_canister_launch_) {
+    return true;
+  }
+  return cuas::canister_allows_seeker_lock(canister_hatch_open_, canister_airborne_);
+}
+
 void MockSeekerNode::tick() {
   if (!enabled_) {
     cuas_msgs::msg::SeekerMeasurement m;
@@ -57,7 +81,10 @@ void MockSeekerNode::tick() {
     pub_->publish(m);
     return;
   }
-  const auto s = seeker_.sample(now().seconds(), ownship_, truth_);
+  const bool allow = seeker_lock_allowed();
+  seeker_.set_tube_fov_clear(allow);
+  auto s = seeker_.sample(now().seconds(), ownship_, truth_);
+  cuas::apply_tube_fov_lock_gate(s, allow);
   cuas_msgs::msg::SeekerMeasurement m;
   m.header.stamp = now();
   m.locked = s.locked;
