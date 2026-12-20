@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import os
+import shutil
+import sys
 import time
 import unittest
+from pathlib import Path
 
 import launch
 import launch.actions
@@ -16,6 +19,13 @@ from ament_index_python.packages import get_package_share_directory
 from cuas_msgs.msg import MissionMode, SeekerMeasurement, TrackUpdate
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
+
+_BRINGUP = Path(__file__).resolve().parents[1]
+if str(_BRINGUP) not in sys.path:
+    sys.path.insert(0, str(_BRINGUP))
+
+MCAP_DIR = "/tmp/cuas-e2e-mcap-test"
+MCAP_CASE = "e2e"
 
 # Match C++ nodes: TrackUpdate / SeekerMeasurement are BEST_EFFORT.
 _QOS_BE = QoSProfile(
@@ -36,9 +46,18 @@ CLASS_BIRD = 2
 @pytest.mark.launch_test
 def generate_test_description():
     e2e = os.path.join(get_package_share_directory("cuas_bringup"), "launch", "e2e.launch.py")
+    shutil.rmtree(MCAP_DIR, ignore_errors=True)
+    os.makedirs(MCAP_DIR, exist_ok=True)
     return launch.LaunchDescription(
         [
-            launch.actions.IncludeLaunchDescription(PythonLaunchDescriptionSource(e2e)),
+            launch.actions.IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(e2e),
+                launch_arguments={
+                    "mcap_dir": MCAP_DIR,
+                    "mcap_case": MCAP_CASE,
+                    "record_mcap": "true",
+                }.items(),
+            ),
             launch_testing.actions.ReadyToTest(),
         ]
     )
@@ -123,3 +142,15 @@ class TestE2eSil(unittest.TestCase):
 
         node.destroy_node()
         rclpy.shutdown()
+
+
+@launch_testing.post_shutdown_test()
+class TestE2eMcapSeal(unittest.TestCase):
+    def test_cop_tracks_hash_sealed(self, proc_info):
+        from cuas_bringup.cop_mcap import mcap_paths, require_sil_evidence
+
+        bag, sidecar = mcap_paths(MCAP_DIR, MCAP_CASE)
+        info = require_sil_evidence(bag, expect_classes=("drone", "bird"), expect_track_id=42)
+        self.assertTrue(sidecar.is_file())
+        self.assertGreaterEqual(info["n_snapshot"], 1)
+        self.assertGreaterEqual(info["n_tracks"], 1)

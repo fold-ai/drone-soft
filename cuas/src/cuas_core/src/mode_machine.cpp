@@ -16,8 +16,9 @@ void ModeMachine::reset() {
 ModeOutput ModeMachine::step(const ModeInput& in) {
   ModeOutput o;
   const bool flying = armed_ && mode_ != Mode::Idle && mode_ != Mode::Designated;
-  const bool seeker_acq = in.seeker_lock && !in.seeker_ambiguous && !in.class_person &&
-                          !in.class_bird && in.class_uas &&
+  const bool canister_seeker_ok = !in.canister_required || in.canister_airborne;
+  const bool seeker_acq = in.seeker_lock && canister_seeker_ok && !in.seeker_ambiguous &&
+                          !in.class_person && !in.class_bird && in.class_uas &&
                           in.seeker_range_m <= cfg_.r_seeker_m &&
                           in.seeker_range_m >= cfg_.r_seeker_min_m &&
                           in.seeker_quality >= cfg_.min_seeker_quality;

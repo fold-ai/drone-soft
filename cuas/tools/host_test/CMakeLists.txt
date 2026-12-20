@@ -70,6 +70,7 @@ if(Eigen3_FOUND)
   add_library(cuas_ground_host
     ${GROUND_SRC}/src/designation_gate.cpp
     ${GROUND_SRC}/src/radar_source.cpp
+    ${GROUND_SRC}/src/sil_asterix.cpp
     ${GROUND_SRC}/src/station.cpp
     ${GROUND_SRC}/src/imm_ekf.cpp
     ${GROUND_SRC}/src/tracker.cpp
@@ -100,6 +101,7 @@ if(OpenCV_FOUND AND TARGET cuas_core_host)
   add_library(cuas_vision_host
     ${VISION_SRC}/src/blob_detector.cpp
     ${VISION_SRC}/src/onnx_yolo_detector.cpp
+    ${VISION_SRC}/src/ort_yolox_detector.cpp
     ${VISION_SRC}/src/tensorrt_detector.cpp
     ${VISION_SRC}/src/yolox_decode.cpp
     ${VISION_SRC}/src/frame_source.cpp
@@ -108,6 +110,13 @@ if(OpenCV_FOUND AND TARGET cuas_core_host)
   )
   target_include_directories(cuas_vision_host PUBLIC ${VISION_SRC}/include)
   target_link_libraries(cuas_vision_host PUBLIC cuas_core_host ${OpenCV_LIBS})
+  list(APPEND CMAKE_MODULE_PATH "${VISION_SRC}/cmake")
+  find_package(OnnxRuntime QUIET)
+  if(OnnxRuntime_FOUND)
+    target_compile_definitions(cuas_vision_host PRIVATE CUAS_HAS_ONNXRUNTIME)
+    target_include_directories(cuas_vision_host PRIVATE ${ONNXRUNTIME_INCLUDE_DIR})
+    target_link_libraries(cuas_vision_host PRIVATE OnnxRuntime::OnnxRuntime)
+  endif()
 
   add_executable(test_vision_pipeline ${VISION_SRC}/test/test_vision_pipeline.cpp)
   target_link_libraries(test_vision_pipeline PRIVATE cuas_vision_host GTest::gtest GTest::gtest_main)
@@ -134,6 +143,8 @@ if(Python3_Interpreter_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${CUAS_ROOT}/tools/host_test/test_build_yolox_engine.py)
   add_test(NAME export_yolox_onnx
     COMMAND ${Python3_EXECUTABLE} ${CUAS_ROOT}/tools/host_test/test_export_yolox_onnx.py)
+  add_test(NAME sil_yolox_ort
+    COMMAND ${Python3_EXECUTABLE} ${CUAS_ROOT}/tools/host_test/test_sil_yolox_ort.py)
   add_test(NAME operator_panel
     COMMAND ${Python3_EXECUTABLE} ${CUAS_ROOT}/src/cuas_bringup/test/test_operator_panel.py)
   add_test(NAME lock_proof_pixels

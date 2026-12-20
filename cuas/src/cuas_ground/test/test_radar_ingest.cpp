@@ -270,6 +270,113 @@ TEST(SilRadar, JsonThenTrackPreservesBirdClass) {
   EXPECT_FALSE(u->engage_authorized);
 }
 
+TEST(AsterixCat048, CartesianAndSnrRoundTrip) {
+  RadarPlot p;
+  p.track_id = 42;
+  p.t_valid_s = 9.0;
+  p.p_ned = {80.0, 16.0, -20.0};
+  p.cartesian_valid = true;
+  p.v_ned = {-12.0, 0.0, 0.0};
+  p.velocity_valid = true;
+  p.snr_db = 18.f;
+  p.polar_valid = true;
+  p.range_m = p.p_ned.norm();
+  cuas::az_el_from_los(p.p_ned, p.az_rad, p.el_rad);
+
+  const auto bytes = cuas_ground::encode_cat048(p);
+  std::vector<RadarPlot> out;
+  ASSERT_TRUE(cuas_ground::decode_asterix(bytes, &out));
+  ASSERT_EQ(out.size(), 1u);
+  EXPECT_EQ(out[0].track_id, 42u);
+  EXPECT_NEAR(out[0].snr_db, 18.f, 1.0f);
+  EXPECT_TRUE(out[0].cartesian_valid);
+  EXPECT_NEAR(out[0].p_ned.x(), 80.0, 20.0);  // I048/042 LSB ~14.5 m
+}
+
+TEST(Asterix, ConcatenatedCat048AndCat062) {
+  RadarPlot a;
+  a.track_id = 42;
+  a.t_valid_s = 4.0;
+  a.p_ned = {50.0, 1.0, -12.0};
+  a.cartesian_valid = true;
+  a.v_ned = {-8.0, 0.0, 0.0};
+  a.velocity_valid = true;
+  RadarPlot b;
+  b.track_id = 7;
+  b.t_valid_s = 4.0;
+  b.p_ned = {30.0, 10.0, -6.0};
+  b.cartesian_valid = true;
+  b.classification = cuas::Classification::Bird;
+
+  const auto dg = cuas_ground::concat_asterix(
+      {cuas_ground::encode_cat062(a), cuas_ground::encode_cat048(b)});
+  std::vector<RadarPlot> out;
+  ASSERT_TRUE(cuas_ground::decode_asterix(dg, &out));
+  ASSERT_EQ(out.size(), 2u);
+  EXPECT_EQ(out[0].track_id, 42u);
+  EXPECT_EQ(out[0].asterix_cat, 62);
+  EXPECT_EQ(out[1].track_id, 7u);
+  EXPECT_EQ(out[1].asterix_cat, 48);
+}
+
+TEST(Asterix, SkipsCat034ThenDecodesCat048) {
+  RadarPlot p;
+  p.track_id = 11;
+  p.t_valid_s = 2.0;
+  p.polar_valid = true;
+  p.range_m = 800.0;
+  p.az_rad = 0.1;
+  p.el_rad = 0.05;
+  p.p_ned = cuas::los_from_az_el(p.az_rad, p.el_rad) * p.range_m;
+  p.cartesian_valid = true;
+  auto cat48 = cuas_ground::encode_cat048(p);
+  // Minimal CAT 034 service record: CAT, LEN=4, empty FSPEC 0x00.
+  const uint8_t cat34[] = {34, 0, 4, 0x00};
+  std::vector<uint8_t> mixed(cat34, cat34 + sizeof(cat34));
+  mixed.insert(mixed.end(), cat48.begin(), cat48.end());
+  std::vector<RadarPlot> out;
+  ASSERT_TRUE(cuas_ground::ingest_bytes(mixed.data(), mixed.size(), &out));
+  ASSERT_EQ(out.size(), 1u);
+  EXPECT_EQ(out[0].track_id, 11u);
+}
+
+TEST(Asterix, PublicCat048CroatiaControlExample) {
+  // Public CAT 048 example published in CroatiaControlLtd/asterix docs/examples.rst
+  // (GPL-2.0 sample used as a decode fixture only; we do not ship their codec).
+  const uint8_t raw[] = {
+      0x30, 0x00, 0x30, 0xfd, 0xf7, 0x02, 0x19, 0xc9, 0x35, 0x6d, 0x4d, 0xa0, 0xc5, 0xaf, 0xf1,
+      0xe0, 0x02, 0x00, 0x05, 0x28, 0x3c, 0x66, 0x0c, 0x10, 0xc2, 0x36, 0xd4, 0x18, 0x20, 0x01,
+      0xc0, 0x78, 0x00, 0x31, 0xbc, 0x00, 0x00, 0x40, 0x0d, 0xeb, 0x07, 0xb9, 0x58, 0x2e, 0x41,
+      0x00, 0x20, 0xf5};
+  std::vector<RadarPlot> out;
+  cuas_ground::AsterixDecodeStats st;
+  ASSERT_TRUE(cuas_ground::decode_asterix(raw, sizeof(raw), &out, &st));
+  ASSERT_EQ(out.size(), 1u);
+  EXPECT_EQ(out[0].asterix_cat, 48);
+  EXPECT_EQ(out[0].sac, 0x19);
+  EXPECT_EQ(out[0].sic, 0xc9);
+  EXPECT_EQ(out[0].track_id, 0x0debu & 0x3FFFu);
+  EXPECT_TRUE(out[0].polar_valid);
+  EXPECT_GT(out[0].range_m, 0.0);
+}
+
+TEST(Asterix, PublicCat062PyasteryxMitExample) {
+  // MIT-licensed 48-octet CAT 062 hex from franmenjivar/pyasteryx README.
+  // The README field list (I062/070,105,185,…) does not match FSPEC 9B5FA4 under
+  // CAT 062 ed. 1.18 UAP (FRN 1,4,5,7,…). Ingest must frame the record without
+  // overrun; a plot is best-effort.
+  const uint8_t raw[] = {0x3e, 0x00, 0x30, 0x9b, 0x5f, 0xa4, 0x19, 0xc8, 0x58, 0x78, 0x00, 0x00,
+                         0x80, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x03, 0x20, 0x00, 0x00, 0x0f,
+                         0x11, 0xc0, 0x3c, 0x6d, 0xa9, 0x10, 0xc2, 0x34, 0x04, 0x28, 0x20, 0x04,
+                         0xd2, 0x0d, 0x30, 0xb0, 0x04, 0x08, 0x0c, 0x04, 0x05, 0x78, 0x01, 0x00};
+  std::vector<RadarPlot> out;
+  cuas_ground::AsterixDecodeStats st;
+  cuas_ground::decode_asterix(raw, sizeof(raw), &out, &st);
+  EXPECT_EQ(st.records, 1);
+  EXPECT_EQ(st.plots + st.rejected, st.records);
+  EXPECT_EQ(sizeof(raw), 48u);
+}
+
 TEST(SilRadar, Cat062ThenTrackKeepsTvalid) {
   SilRadarConfig cfg;
   cfg.uas_sigma_m = 1.0;

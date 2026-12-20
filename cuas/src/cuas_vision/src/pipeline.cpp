@@ -59,9 +59,14 @@ void VisionPipeline::reset() {
 }
 
 cuas::SeekerMeasurement VisionPipeline::process(const cv::Mat& bgr, double t_s,
-                                                const cuas::PredLos& cue, bool run_detector) {
+                                                const cuas::PredLos& cue, bool run_detector,
+                                                bool allow_lock) {
   cuas::SeekerMeasurement m;
   m.t_s = t_s;
+  if (!allow_lock) {
+    reset();
+    return m;
+  }
   if (!det_ || bgr.empty()) {
     return m;
   }

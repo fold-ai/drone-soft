@@ -12,7 +12,13 @@ install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../../ground_ui/index.html
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../../ground_ui/dist
   DESTINATION share/${PROJECT_NAME}/operator
 )
-install(PROGRAMS scripts/operator_panel.py
+install(PROGRAMS
+  scripts/operator_panel.py
+  scripts/record_cop_mcap.py
+  DESTINATION lib/${PROJECT_NAME}
+)
+# Importable as `cop_mcap` next to the recorder (no ament_cmake_python required).
+install(FILES cuas_bringup/cop_mcap.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
@@ -31,6 +37,7 @@ if(BUILD_TESTING)
   if(ament_cmake_pytest_FOUND)
     ament_add_pytest_test(test_lock_proof_pixels test/test_lock_proof_pixels.py)
     ament_add_pytest_test(test_operator_panel test/test_operator_panel.py)
+    ament_add_pytest_test(test_cop_mcap test/test_cop_mcap.py)
   endif()
 endif()
 

@@ -48,4 +48,16 @@ install(TARGETS cuas_seeker_lib mock_seeker_node vision_node synthetic_camera_no
 )
 install(DIRECTORY include/ DESTINATION include)
 
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_mock_seeker test/test_mock_seeker.cpp TIMEOUT 30
+    ENV ROS_DOMAIN_ID=81)
+  target_link_libraries(test_mock_seeker cuas_seeker_lib)
+  ament_target_dependencies(test_mock_seeker rclcpp cuas_msgs)
+  ament_add_gtest(test_virtual_camera test/test_virtual_camera.cpp TIMEOUT 30
+    ENV ROS_DOMAIN_ID=82)
+  target_link_libraries(test_virtual_camera cuas_seeker_lib)
+  ament_target_dependencies(test_virtual_camera rclcpp cuas_msgs sensor_msgs)
+endif()
+
 ament_package()
