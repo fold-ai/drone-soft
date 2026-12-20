@@ -7,10 +7,16 @@ Sequence (NET/INERT, no EMP/HPM):
   → FOV-loss COAST_SEEKER / REACQUIRE.
 """
 
+import os
+import sys
+
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, LogInfo
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+
+sys.path.insert(0, os.path.dirname(__file__))
+from mcu_payload import mcu_and_payload_nodes  # noqa: E402
 
 
 def generate_launch_description() -> LaunchDescription:
@@ -86,12 +92,7 @@ def generate_launch_description() -> LaunchDescription:
                     ("/cuas/ground/operator_command", "/cuas/radio/operator_command"),
                 ],
             ),
-            Node(
-                package="cuas_onboard",
-                executable="payload_proxy_node",
-                name="payload_proxy",
-                output="screen",
-            ),
+            *mcu_and_payload_nodes(),
             Node(
                 package="cuas_seeker",
                 executable="synthetic_camera_node",

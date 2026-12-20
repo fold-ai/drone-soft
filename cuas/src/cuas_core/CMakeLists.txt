@@ -29,6 +29,8 @@ add_library(cuas_core
   src/fov_recapture.cpp
   src/bird_uas_discrim.cpp
   src/canister.cpp
+  src/mcu_inhibit.cpp
+  src/mcu_inhibit_socket.cpp
 )
 target_include_directories(cuas_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -73,6 +75,8 @@ if(BUILD_TESTING)
   target_link_libraries(test_bird_uas_discrim cuas_core)
   ament_add_gtest(test_canister test/test_canister.cpp)
   target_link_libraries(test_canister cuas_core)
+  ament_add_gtest(test_mcu_inhibit test/test_mcu_inhibit.cpp)
+  target_link_libraries(test_mcu_inhibit cuas_core)
 endif()
 
 ament_package()
