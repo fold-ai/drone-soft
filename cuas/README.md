@@ -18,7 +18,7 @@ Locked architecture: `docs/visual-seeker-stack.md` (Orin NX 16GB seeker, Pi/CM5 
 | `cuas_vision` | Blob SIL detector, YOLOX ONNX + TensorRT FP16 @1280 (NMS in C++), OC-SORT+BYTE |
 | `cuas_seeker` | `vision_node` on `/camera/image_raw` + mock GNC seeker + synthetic camera |
 | `cuas_radio` | Packed UDP `TrackUpdate` bridge (10 km hop). Cyclone stays on LAN |
-| `cuas_px4_adapter` | SIL offboard sink (uXRCE-DDS contract: terminal accel-only NaN p/v) |
+| `cuas_px4_adapter` | uXRCE-DDS adapter (`OffboardSetpoint` → `/fmu/in`) + virtual SITL mock; point-mass sink is fallback |
 | `cuas_bringup` | SIL launch + `config/handover.yaml` + HITL operator panel |
 
 ## Build (ROS 2 Jazzy)
@@ -51,7 +51,7 @@ ros2 launch cuas_bringup ground.launch.py ingest_mode:=udp
 ros2 launch cuas_bringup ground.launch.py                       # HITL station + radio TX (no auto-designate)
 ros2 launch cuas_bringup e2e.launch.py                         # designate → uplink → midcourse → 1–3 m drone lock (not bird) → FOV recapture
 ros2 launch cuas_bringup container.launch.py                   # canister stow → hatch/eject → MIDCOURSE uplink → UAS lock (bird reject) → FOV coast
-ros2 launch cuas_bringup gz_l1.launch.py                        # X500 camera mule; not 10 km airframe
+ros2 launch cuas_bringup gz_l1.launch.py                        # X500 camera mule via uXRCE-DDS (virtual mock; real SITL if PX4_AUTOPILOT_DIR)
 ros2 launch cuas_bringup sil.launch.py use_operator_panel:=true auto_designate:=false auto_arm:=false
 # HTML panel: http://127.0.0.1:8088/   Foxglove: share/cuas_bringup/operator/foxglove_layout.json
 # TypeScript shell: cuas/ground_ui on :4173 talks to ground_node HTTP :8090
@@ -99,6 +99,8 @@ MCAP: `src/cuas_bringup/config/mcap_evidence.yaml` (native chunk Zstd) for the I
 | Virtual camera + blob vision lock (not bird-only) | `cuas_seeker` `VirtualCamera` |
 | Virtual PX4 sink (start pose, vel, accel-only, canister hold/eject) | `cuas_px4_adapter` `OffboardSinkVirtual` |
 | Virtual canister node (ready / airborne / abort / inhibit) | `cuas_px4_adapter` `CanisterNodeVirtual` |
+| PX4 uXRCE-DDS OffboardSetpoint map (terminal NaN p/v) | `cuas_px4_adapter` `OffboardMap` |
+| Virtual PX4 SITL loop (`/fmu/in` ↔ OwnshipState) | `cuas_bringup` `test_uxrce_loop.py`, `test_gz_l1.py` |
 | Designate-before-launch; bird/person filter | `cuas_ground` `DesignationGate` |
 | HITL abort / dead-man | `cuas_ground` `Abort` |
 | Synthetic handover / loss-of-lock | `cuas_vision` `VisionPipeline` |
@@ -131,7 +133,23 @@ MCAP: `src/cuas_bringup/config/mcap_evidence.yaml` (native chunk Zstd) for the I
 
 ## PX4
 
-uXRCE-DDS (`px4_msgs`), not MAVROS. Mid-course: position+velocity+accel feedforward. Terminal: **acceleration only**, position/velocity **NaN**. Setpoints ~50 Hz. Heartbeat ~10 Hz. SIL sink is a point-mass stand-in.
+uXRCE-DDS (`px4_msgs`), not MAVROS. Mid-course: position+velocity+accel feedforward. Terminal: **acceleration only**, position/velocity **NaN**. Setpoints ~50 Hz. Heartbeat ~10 Hz.
+
+SIL default is virtual: `px4_uxrce_adapter` + `px4_sitl_mock` speak the same `/fmu/in` and `/fmu/out` topics as MicroXRCEAgent. Canister/e2e/gz_l1 send `OffboardSetpoint` over that contract. Point-mass `px4_offboard_sink` remains `px4_backend:=sink`.
+
+Real Gazebo Harmonic X500 mule (not the 10 km tailsitter), Ubuntu 24.04 + ROS 2 Jazzy:
+
+```bash
+# eProsima Micro XRCE-DDS Agent v2.4.3
+MicroXRCEAgent udp4 -p 8888
+# PX4 SITL (headless). SYS_AUTOSTART 4010 = gz_x500_mono_cam
+HEADLESS=1 PX4_SYS_AUTOSTART=4010 PX4_SIM_MODEL=gz_x500_mono_cam \
+  $PX4_AUTOPILOT_DIR/build/px4_sitl_default/bin/px4
+export PX4_AUTOPILOT_DIR=/path/to/PX4-Autopilot
+ros2 launch cuas_bringup gz_l1.launch.py
+```
+
+If ROS 2 uses Gazebo sim time, set `UXRCE_DDS_SYNCT 0` on the FMU. Keep timesync on for a real companion. Do not mix MAVROS ENU with `px4_msgs` NED.
 
 Strapdown **90–120°** camera: if the designated UAS leaves FOV, recapture body-points from last `SeekerMeasurement` (LOS-rate coast) + uplink `TrackUpdate` predicted from `t_valid`. PX4 **accel + yaw** (not IBVS as the vehicle law).
 
@@ -150,8 +168,8 @@ HTML + Foxglove layout in `src/cuas_bringup/operator/`. Designate (`/cuas/ground
 
 ## Real vs stub
 
-**Real in this branch:** ICD, arm gate, dual-condition mode machine with COAST_SEEKER/REACQUIRE, IMF uplink + sequential angle EKF, TPN/APN, χ² 3-of-5, OC-SORT+BYTE, blob SIL detector, YOLOX Megvii letterbox + decode + **CPU NMS**, TensorRT FP16 load/infer path (when JetPack is present), packed UDP radio (latest-wins, abort/downlink datagrams) plus `sil_udp_emu.py` delay/jitter/loss/reorder SIL (not loopback), accel-only PX4 contract, two-gate payload AND **series-ANDed with an independent SIL MCU inhibit process** (Unix-socket virtual UART; people/ground/abort; fail-closed), synthetic `/camera/image_raw` L0, Gazebo L1 launch wrapper (mule), **ground station** (designate-before-launch, 20 Hz synthetic or **UDP SIL CAT 048/062**, ASTERIX CAT-048/062 ingest, IMM-EKF + 400 ms OOSM, HITL designate/arm/abort/inhibit, drone/bird/person filter, Foxglove + `ground_ui` + operator panel).
+**Real in this branch:** ICD, arm gate, dual-condition mode machine with COAST_SEEKER/REACQUIRE, IMF uplink + sequential angle EKF, TPN/APN, χ² 3-of-5, OC-SORT+BYTE, blob SIL detector, YOLOX Megvii letterbox + decode + **CPU NMS**, TensorRT FP16 load/infer path (when JetPack is present), packed UDP radio (latest-wins, abort/downlink datagrams) plus `sil_udp_emu.py` delay/jitter/loss/reorder SIL (not loopback), uXRCE-DDS PX4 adapter (terminal accel-only NaN p/v) + virtual SITL mock, two-gate payload AND **series-ANDed with an independent SIL MCU inhibit process** (Unix-socket virtual UART; people/ground/abort; fail-closed), synthetic `/camera/image_raw` L0, Gazebo L1 launch (`gz_x500_mono_cam` mule; real SITL when `PX4_AUTOPILOT_DIR` is set), **ground station** (designate-before-launch, 20 Hz synthetic or **UDP SIL CAT 048/062**, ASTERIX CAT-048/062 ingest, IMM-EKF + 400 ms OOSM, HITL designate/arm/abort/inhibit, drone/bird/person filter, Foxglove + `ground_ui` + operator panel).
 
-**Stub / later:** Trained YOLOX-S **P2** weights (stock YOLOX-S P3/P4/P5 export is in-tree), **Kalibr-measured** `T_cam_imu` (SIL loads a Kalibr-shaped placeholder; this host has no camera so `kalibr_calibrate_imu_camera` cannot run — see `docs/kalibr-sil-placeholder.md`), live PX4 `gz_x500_mono_cam` world (set `PX4_GZ_LAUNCH`), v4l2loopback L2, live mast radar (codec is a UAP subset, not full EUROCONTROL), **live Silvus** (SIL hop is `sil_udp_emu.py`, not the radio), **hardware** inhibit MCU (SIL is the socket process), any EM payload internals (never in-tree).
+**Stub / later:** Trained YOLOX-S **P2** weights (stock YOLOX-S P3/P4/P5 export is in-tree), **Kalibr-measured** `T_cam_imu` (SIL loads a Kalibr-shaped placeholder; this host has no camera so `kalibr_calibrate_imu_camera` cannot run — see `docs/kalibr-sil-placeholder.md`), live Gazebo Harmonic world without `PX4_AUTOPILOT_DIR`, v4l2loopback L2, live mast radar (codec is a UAP subset, not full EUROCONTROL), **live Silvus** (SIL hop is `sil_udp_emu.py`, not the radio), **hardware** inhibit MCU (SIL is the socket process), any EM payload internals (never in-tree).
 
 YOLOX-S Apache ONNX export: `tools/export_yolox_onnx.py` (no Ultralytics, no `yolov8n.pt`). x86 SIL infer: `tools/sil_yolox_ort.py`. Orin NX engine: `docs/tensorrt-yolox.md` and `tools/build_tensorrt_engine.py --from-export`.

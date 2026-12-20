@@ -15,6 +15,7 @@ install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../../ground_ui/dist
 install(PROGRAMS
   scripts/operator_panel.py
   scripts/record_cop_mcap.py
+  scripts/px4_sitl_x500.sh
   DESTINATION lib/${PROJECT_NAME}
 )
 # Importable as `cop_mcap` next to the recorder (no ament_cmake_python required).
@@ -32,6 +33,8 @@ if(BUILD_TESTING)
     add_launch_test(test/test_radio_sil.py TARGET test_radio_sil TIMEOUT 90)
     add_launch_test(test/test_e2e.py TARGET test_e2e TIMEOUT 90)
     add_launch_test(test/test_container.py TARGET test_container TIMEOUT 90)
+    add_launch_test(test/test_gz_l1.py TARGET test_gz_l1 TIMEOUT 90)
+    add_launch_test(test/test_uxrce_loop.py TARGET test_uxrce_loop TIMEOUT 60)
   endif()
   find_package(ament_cmake_pytest QUIET)
   if(ament_cmake_pytest_FOUND)
