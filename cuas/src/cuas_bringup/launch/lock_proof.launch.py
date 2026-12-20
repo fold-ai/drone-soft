@@ -15,10 +15,16 @@ X500 / mock kinematics are the SIL mule, not the 10 km tailsitter.
 
 from __future__ import annotations
 
+import os
+import sys
+
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+
+sys.path.insert(0, os.path.dirname(__file__))
+from mcu_payload import mcu_and_payload_nodes  # noqa: E402
 
 _SCENARIOS = {
     "nominal": {
@@ -104,8 +110,7 @@ def _build(context, *args, **kwargs):
              output="screen"),
         Node(package="cuas_onboard", executable="onboard_node", name="onboard_node",
              output="screen", parameters=[onboard_params]),
-        Node(package="cuas_onboard", executable="payload_proxy_node", name="payload_proxy",
-             output="screen"),
+        *mcu_and_payload_nodes(),
     ]
     if seeker_on:
         nodes.append(

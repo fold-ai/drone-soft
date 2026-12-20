@@ -207,7 +207,7 @@ SIL retune order: (1) FOV 3σ vs mid-course miss, (2) `R_SEEKER_*` from real pix
 | Packed UDP `TrackUpdate` on Silvus-class star; Cyclone on LAN | DDS discovery over RF; 4.9 GHz public-safety airborne C2; ISM 2.4 as intercept link |
 | Gazebo Harmonic SIL + MCAP replay + v4l2loopback HIL | Isaac Sim / Isaac ROS on the seeker; optical collimator lab |
 | Dual EO+LWIR **decision** path when IR hardware exists; Person → inhibit | Night lock beyond ~1.5 km (cooled MWIR) |
-| HITL arm/fire; software AND inhibits for inert | Independent MCU inhibit board (required before **live** net) |
+| HITL arm/fire; software AND **plus SIL MCU socket ENABLE** for inert | Hardware MCU inhibit board (required before **live** net) |
 | Net / inert miss scoring | Vendor EM LRU — **Gate 4b only**, listed tech + NCUTC + Ops Plan + FCC |
 | Vanilla ROS 2 camera node | Isaac ROS Argus/SIPL camera node |
 
