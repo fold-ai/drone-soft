@@ -55,7 +55,8 @@ def generate_launch_description() -> LaunchDescription:
             LogInfo(
                 msg=(
                     "container SIL: stowed → GPS/att → designate+dead-man+ARM → hatch "
-                    "→ eject → uXRCE-DDS Offboard MIDCOURSE → UAS lock (no lock in tube; bird reject) → FOV coast"
+                    "→ eject → AIRBORNE → uXRCE-DDS Offboard MIDCOURSE → UAS lock "
+                    "(no lock in tube; bird reject) → FOV coast"
                 )
             ),
             IncludeLaunchDescription(
