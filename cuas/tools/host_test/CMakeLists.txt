@@ -39,15 +39,20 @@ if(Eigen3_FOUND)
     ${CORE_SRC}/src/fov_recapture.cpp
     ${CORE_SRC}/src/bird_uas_discrim.cpp
     ${CORE_SRC}/src/canister.cpp
+    ${CORE_SRC}/src/kalibr_camchain.cpp
+    ${CORE_SRC}/src/mcu_inhibit.cpp
+    ${CORE_SRC}/src/mcu_inhibit_socket.cpp
   )
   target_include_directories(cuas_core_host PUBLIC ${CORE_SRC}/include)
   target_link_libraries(cuas_core_host PUBLIC Eigen3::Eigen)
 
-  foreach(t arm_gate mode_machine guidance fusion sil_scenarios vision_assoc handover_gates lock_acceptance fov_recapture lock_proof bird_uas_discrim canister)
+  foreach(t arm_gate mode_machine guidance fusion sil_scenarios vision_assoc handover_gates lock_acceptance fov_recapture lock_proof bird_uas_discrim canister kalibr_camchain mcu_inhibit)
     add_executable(test_${t} ${CORE_SRC}/test/test_${t}.cpp)
     target_link_libraries(test_${t} PRIVATE cuas_core_host GTest::gtest GTest::gtest_main)
     add_test(NAME ${t} COMMAND test_${t})
   endforeach()
+  target_compile_definitions(test_kalibr_camchain PRIVATE
+    CUAS_CAMCHAIN_SIL_YAML="${CORE_SRC}/config/camchain-imucam-sil.yaml")
 
   add_executable(test_packed_track ${CUAS_ROOT}/src/cuas_radio/test/test_packed_track.cpp)
   target_link_libraries(test_packed_track PRIVATE cuas_core_host GTest::gtest GTest::gtest_main)
@@ -150,4 +155,7 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME lock_proof_pixels
     COMMAND ${Python3_EXECUTABLE} -m pytest
             ${CUAS_ROOT}/src/cuas_bringup/test/test_lock_proof_pixels.py -q)
+  add_test(NAME kalibr_camchain_yaml
+    COMMAND ${Python3_EXECUTABLE} -m pytest
+            ${CUAS_ROOT}/tools/host_test/test_kalibr_camchain.py -q)
 endif()

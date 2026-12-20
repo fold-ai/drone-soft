@@ -10,12 +10,18 @@ Full ground→air chain (1–3 m drone lock, bird reject, FOV recapture):
 `ros2 launch cuas_bringup e2e.launch.py`
 """
 
+import os
+import sys
+
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.conditions import IfCondition, UnlessCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+
+sys.path.insert(0, os.path.dirname(__file__))
+from mcu_payload import mcu_and_payload_nodes  # noqa: E402
 
 
 def generate_launch_description() -> LaunchDescription:
@@ -91,12 +97,7 @@ def generate_launch_description() -> LaunchDescription:
                 ],
                 condition=UnlessCondition(use_radio_bridge),
             ),
-            Node(
-                package="cuas_onboard",
-                executable="payload_proxy_node",
-                name="payload_proxy",
-                output="screen",
-            ),
+            *mcu_and_payload_nodes(),
             Node(
                 package="cuas_seeker",
                 executable="mock_seeker_node",
