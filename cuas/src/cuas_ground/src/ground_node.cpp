@@ -2,6 +2,7 @@
 
 #include "cuas_core/types.hpp"
 #include "cuas_ground/cop_api.hpp"
+#include "cuas_ground/sil_asterix.hpp"
 
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -93,7 +94,9 @@ GroundNode::GroundNode(const rclcpp::NodeOptions& options) : rclcpp::Node("groun
   declare_parameter("ingest_mode", std::string("synthetic"));
   declare_parameter("radar_udp_port", 45210);
   declare_parameter("inject_bird", false);
+  declare_parameter("inject_person", true);
   declare_parameter("uas_sigma_m", 2.0);
+  declare_parameter("sil_asterix_cat", std::string("62"));
   declare_parameter("target_n", 80.0);
   declare_parameter("target_e", 2.0);
   declare_parameter("target_d", -20.0);
@@ -129,27 +132,41 @@ GroundNode::GroundNode(const rclcpp::NodeOptions& options) : rclcpp::Node("groun
   const auto src = get_parameter("radar_source").as_string();
   const auto ingest = get_parameter("ingest_mode").as_string();
   const bool udp = src == "udp" || src == "asterix_stub" || ingest == "udp";
-  if (udp) {
+  const bool sil_udp = ingest == "sil_radar" || src == "sil_radar";
+  SyntheticRadar::Config syn;
+  syn.drone_n = get_parameter("target_n").as_double();
+  syn.drone_e = get_parameter("target_e").as_double();
+  syn.drone_d = get_parameter("target_d").as_double();
+  syn.drone_vn = get_parameter("target_vn").as_double();
+  syn.drone_ve = get_parameter("target_ve").as_double();
+  syn.drone_vd = get_parameter("target_vd").as_double();
+  syn.bird_n = get_parameter("bird_n").as_double();
+  syn.bird_e = get_parameter("bird_e").as_double();
+  syn.bird_d = get_parameter("bird_d").as_double();
+  syn.bird_vn = get_parameter("bird_vn").as_double();
+  syn.bird_ve = get_parameter("bird_ve").as_double();
+  syn.bird_vd = get_parameter("bird_vd").as_double();
+  if (sil_udp) {
+    SilUdpRadarSource::Config sc;
+    int port = static_cast<int>(get_parameter("radar_udp_port").as_int());
+    if (port <= 0) {
+      port = kAsterixUdpPort;
+    }
+    sc.bind_port = static_cast<uint16_t>(port);
+    sc.wire = sil_wire_from_name(get_parameter("sil_asterix_cat").as_string());
+    sc.inject_bird = get_parameter("inject_bird").as_bool();
+    sc.inject_person = get_parameter("inject_person").as_bool();
+    sc.uas_sigma_m = get_parameter("uas_sigma_m").as_double();
+    sc.truth = syn;
+    radar_ = std::make_unique<SilUdpRadarSource>(sc);
+  } else if (udp) {
     const int port = ingest == "udp" ? get_parameter("radar_udp_port").as_int()
                                      : get_parameter("asterix_port").as_int();
     radar_ = std::make_unique<UdpRadarSource>(static_cast<uint16_t>(port));
   } else {
-    SyntheticRadar::Config syn;
-    syn.drone_n = get_parameter("target_n").as_double();
-    syn.drone_e = get_parameter("target_e").as_double();
-    syn.drone_d = get_parameter("target_d").as_double();
-    syn.drone_vn = get_parameter("target_vn").as_double();
-    syn.drone_ve = get_parameter("target_ve").as_double();
-    syn.drone_vd = get_parameter("target_vd").as_double();
-    syn.bird_n = get_parameter("bird_n").as_double();
-    syn.bird_e = get_parameter("bird_e").as_double();
-    syn.bird_d = get_parameter("bird_d").as_double();
-    syn.bird_vn = get_parameter("bird_vn").as_double();
-    syn.bird_ve = get_parameter("bird_ve").as_double();
-    syn.bird_vd = get_parameter("bird_vd").as_double();
     radar_ = std::make_unique<SyntheticRadar>(syn);
   }
-  station_.set_radar_source_name(udp ? "udp" : (ingest == "sil_radar" ? "sil_radar" : radar_->name()));
+  station_.set_radar_source_name(radar_->name());
   site_lat_ = get_parameter("site_lat").as_double();
   site_lon_ = get_parameter("site_lon").as_double();
   site_ring_m_ = get_parameter("site_ring_m").as_double();
@@ -469,9 +486,7 @@ void GroundNode::tick() {
 
   const bool radio_drop =
       SyntheticRadar::sil_radio_dropout(elapsed, dropout_after_s_, dropout_restore_after_s_);
-  if (auto* syn = dynamic_cast<SyntheticRadar*>(radar_.get())) {
-    syn->set_dropout(sil_track_id_, radio_drop);
-  }
+  radar_->set_dropout(sil_track_id_, radio_drop);
   auto plots = radar_->poll(t);
   if (radio_drop) {
     plots.clear();

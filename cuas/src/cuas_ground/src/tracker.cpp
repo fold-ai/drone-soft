@@ -189,12 +189,22 @@ void GroundTracker::ingest_radar(const RadarPlot& plot_in, double t_receive_s) {
   plot.t_receive_s = t_receive_s;
   const double age = t_receive_s - plot.t_valid_s;
   if (std::isfinite(age) && age > cfg_.stale_horizon_s) {
-    return;  // drop stale from the hot filter (OOSM path not wired in v1)
+    return;  // drop stale from the hot filter
   }
+  auto apply_or_oosm = [&](Slot* s) {
+    const double lag = s->tr.t_valid_s - plot.t_valid_s;
+    if (lag > 1e-6) {
+      if (!cfg_.enable_oosm || lag > cfg_.oosm_horizon_s) {
+        return;
+      }
+      // 1-step lag: IMM predict() treats dt<=0 as "apply at current state".
+    }
+    apply_update(s, plot, t_receive_s);
+  };
   if (plot.track_id != 0) {
     auto it = slots_.find(plot.track_id);
     if (it != slots_.end()) {
-      apply_update(&it->second, plot, t_receive_s);
+      apply_or_oosm(&it->second);
       return;
     }
     birth(plot, t_receive_s);
@@ -202,7 +212,7 @@ void GroundTracker::ingest_radar(const RadarPlot& plot_in, double t_receive_s) {
   }
   const uint64_t id = associate(plot, t_receive_s);
   if (id != 0) {
-    apply_update(&slots_[id], plot, t_receive_s);
+    apply_or_oosm(&slots_[id]);
     return;
   }
   birth(plot, t_receive_s);
