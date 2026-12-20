@@ -83,6 +83,10 @@ MCAP: `src/cuas_bringup/config/mcap_evidence.yaml` (native chunk Zstd). Record `
 | SIL 1–3 m UAS vs bird tracks | `cuas_ground` `SilRadar` |
 | Ground→air e2e (1–3 m drone, not bird, FOV recapture) | `cuas_vision` `E2eSil`, `cuas_bringup` `test_e2e.py` / `e2e.launch.py` |
 | Container/canister launch (stow → hatch → eject → uplink) | `cuas_core` `Canister`, `cuas_bringup` `test_container.py` / `container.launch.py` |
+| Virtual mock seeker lock / far / disabled | `cuas_seeker` `MockSeekerVirtual` |
+| Virtual camera + blob vision lock (not bird-only) | `cuas_seeker` `VirtualCamera` |
+| Virtual PX4 sink (start pose, vel, accel-only, canister hold/eject) | `cuas_px4_adapter` `OffboardSinkVirtual` |
+| Virtual canister node (ready / airborne / abort / inhibit) | `cuas_px4_adapter` `CanisterNodeVirtual` |
 | Designate-before-launch; bird/person filter | `cuas_ground` `DesignationGate` |
 | HITL abort / dead-man | `cuas_ground` `Abort` |
 | Synthetic handover / loss-of-lock | `cuas_vision` `VisionPipeline` |
