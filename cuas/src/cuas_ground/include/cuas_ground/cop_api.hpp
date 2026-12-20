@@ -72,7 +72,7 @@ struct CopReply {
   bool keep_ws = false;
 };
 
-/// Mutates station on POST designate/arm/abort/fire/deadman/inhibit/classify/rtb.
+/// Mutates station on POST designate/arm/abort/fire/deadman/inhibit/classify/rtb/reset.
 CopReply dispatch_cop(GroundStation& st, CopLive* live, const CopRequest& req);
 
 std::string http_response(const CopReply& r);

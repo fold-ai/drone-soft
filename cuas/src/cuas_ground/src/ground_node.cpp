@@ -671,6 +671,16 @@ bool GroundNode::handle_http(int fd) {
     std::string unused;
     station_.take_pending_command(&unused);
   }
+  if (req.method == "POST" && req.path == "/api/reset" && reply.code == 200) {
+    arm_sent_ = false;
+    cuas_msgs::msg::OperatorCommand op;
+    op.header.stamp = now();
+    op.command = static_cast<uint8_t>(HitlCommand::Reset);
+    op.note = "SIL reset";
+    pub_op_->publish(op);
+    std::string unused;
+    station_.take_pending_command(&unused);
+  }
   const auto wire = http_response(reply);
   ::send(fd, wire.data(), wire.size(), MSG_NOSIGNAL);
   if (reply.keep_ws) {

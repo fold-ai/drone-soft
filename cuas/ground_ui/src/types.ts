@@ -80,6 +80,32 @@ export interface StationStatus {
   assets?: Asset[];
   ownship?: Ownship;
   site?: Site;
+  canister?: {
+    phase: string;
+    phase_id?: number;
+    gps_ok?: boolean;
+    att_ok?: boolean;
+    hatch_open?: boolean;
+    airborne?: boolean;
+    reason?: string;
+  };
+  intercept?: {
+    phase: "idle" | "closing" | "kill";
+    track_id: number;
+    sil?: boolean;
+    reason?: string;
+  };
+  intercept_point?: {
+    feasible: boolean;
+    n: number;
+    e: number;
+    d: number;
+    t_go_s: number;
+    interceptor_mps: number;
+    target_mps: number;
+    track_id: number;
+    reason?: string;
+  };
 }
 
 export const TAC = {

@@ -51,12 +51,15 @@ def _build(context, *args, **kwargs):
     world = LaunchConfiguration("world").perform(context)
     autostart = LaunchConfiguration("px4_sys_autostart").perform(context)
 
+    kmh_to_mps = 1000.0 / 3600.0
     params = {
         "start_n": start_n,
         "start_e": start_e,
         "start_d": start_d,
         "canister_enabled": canister,
         "eject_vd_mps": eject,
+        "v_max_mps": 600.0 * kmh_to_mps,
+        "a_max_mps2": 25.0,
     }
 
     if backend == "none":

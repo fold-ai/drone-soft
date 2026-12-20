@@ -85,6 +85,19 @@ std::vector<StationPlot> SyntheticRadar::poll(double t_now) {
   last_t_ = t_now;
   for (auto& t : truths_) {
     t.s = cuas::cv_predict(t.s, dt);
+    // Keep the hostile UAS inside the rural SITE ring so lead intercept stays
+    // kinematically feasible (no urban overflight). Reverse when outbound.
+    if (t.id == kDroneId) {
+      const double r = std::hypot(t.s.p.x(), t.s.p.y());
+      constexpr double kKeepInM = 900.0;
+      if (r > kKeepInM) {
+        const double vr = (t.s.p.x() * t.s.v.x() + t.s.p.y() * t.s.v.y()) / std::max(r, 1.0);
+        if (vr > 0.0) {
+          t.s.v.x() = -t.s.v.x();
+          t.s.v.y() = -t.s.v.y();
+        }
+      }
+    }
     if (t.drop) {
       continue;
     }

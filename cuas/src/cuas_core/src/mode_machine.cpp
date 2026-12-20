@@ -69,6 +69,9 @@ ModeOutput ModeMachine::step(const ModeInput& in) {
   if (flying && !in.intercept_in_fence) {
     return abort("predicted intercept outside geofence");
   }
+  if (flying && !in.intercept_feasible) {
+    return abort("kinematic intercept infeasible");
+  }
 
   switch (mode_) {
     case Mode::Idle:

@@ -1,5 +1,6 @@
 #include "cuas_ground/cop_api.hpp"
 
+#include "cuas_core/kinematics.hpp"
 #include "cuas_ground/classification.hpp"
 
 #include <algorithm>
@@ -186,6 +187,37 @@ std::string json_escape(std::string_view s) {
   return o;
 }
 
+cuas::InterceptSolution cop_lead_intercept(const GroundStation& st, const CopLive& live,
+                                           uint64_t* track_id_out = nullptr) {
+  const auto snap = st.snapshot();
+  const OperatorTrack* tgt = nullptr;
+  if (snap.designated) {
+    tgt = st.track(snap.designated_track_id);
+  }
+  if (!tgt) {
+    for (const auto& tr : snap.tracks) {
+      const auto cls = tr.operator_class_set ? tr.operator_class : tr.plot.class_hint;
+      if (cls == cuas::Classification::Uas) {
+        tgt = &tr;
+        break;
+      }
+    }
+  }
+  if (track_id_out) {
+    *track_id_out = tgt ? tgt->plot.track_id : 0;
+  }
+  if (!tgt) {
+    cuas::InterceptSolution o;
+    o.reason = "no track";
+    return o;
+  }
+  const cuas::Vec3 own_p = live.ownship_valid ? cuas::Vec3{live.own_n, live.own_e, live.own_d}
+                                              : cuas::Vec3::Zero();
+  cuas::InterceptBounds b;
+  b.fence_radius_m = live.site_ring_m > 1.0 ? live.site_ring_m : 2000.0;
+  return cuas::solve_lead_intercept(own_p, tgt->plot.state.p, tgt->plot.state.v, b);
+}
+
 FireDecision evaluate_fire(const GroundStation& st, const CopLive& live) {
   FireDecision d;
   const auto snap = st.snapshot();
@@ -233,6 +265,11 @@ FireDecision evaluate_fire(const GroundStation& st, const CopLive& live) {
     d.reason = "seeker track mismatch";
     return d;
   }
+  const auto lead = cop_lead_intercept(st, live);
+  if (!lead.feasible) {
+    d.reason = std::string("kinematic intercept infeasible: ") + (lead.reason ? lead.reason : "");
+    return d;
+  }
   d.accepted = true;
   d.reason = "fire (net/inert)";
   return d;
@@ -278,7 +315,15 @@ std::string encode_cop_json(const GroundStation& st, const CopLive& live) {
      << json_escape(live.site_name) << "\",\"ring_m\":" << live.site_ring_m << "}"
      << ",\"ownship\":{\"valid\":" << (live.ownship_valid ? "true" : "false") << ",\"n\":" << live.own_n
      << ",\"e\":" << live.own_e << ",\"d\":" << live.own_d << ",\"vn\":" << live.own_vn
-     << ",\"ve\":" << live.own_ve << ",\"vd\":" << live.own_vd << ",\"yaw\":" << live.own_yaw << "}"
+     << ",\"ve\":" << live.own_ve << ",\"vd\":" << live.own_vd << ",\"yaw\":" << live.own_yaw << "}";
+  uint64_t pip_id = 0;
+  const auto lead = cop_lead_intercept(st, live, &pip_id);
+  js << ",\"intercept_point\":{\"feasible\":" << (lead.feasible ? "true" : "false")
+     << ",\"n\":" << lead.intercept_ned.x() << ",\"e\":" << lead.intercept_ned.y()
+     << ",\"d\":" << lead.intercept_ned.z() << ",\"t_go_s\":" << lead.t_go_s
+     << ",\"interceptor_mps\":" << lead.interceptor_speed_mps
+     << ",\"target_mps\":" << lead.target_speed_mps << ",\"track_id\":" << pip_id
+     << ",\"reason\":\"" << json_escape(lead.reason ? lead.reason : "") << "\"}"
      << ",\"tracks\":[";
   bool first = true;
   for (const auto& tr : snap.tracks) {
@@ -389,6 +434,13 @@ CopReply dispatch_cop(GroundStation& st, CopLive* live, const CopRequest& req) {
     return r;
   }
   if (req.method == "POST" && req.path == "/api/arm") {
+    const auto lead = cop_lead_intercept(st, L);
+    if (!lead.feasible) {
+      r.code = 400;
+      r.body = json_ok(false, std::string("kinematic intercept infeasible: ") +
+                                  (lead.reason ? lead.reason : ""));
+      return r;
+    }
     const auto id = json_u64(req.body, "track_id", 42);
     const auto d = st.request_arm(id);
     r.code = d.accepted ? 200 : 400;
@@ -443,6 +495,11 @@ CopReply dispatch_cop(GroundStation& st, CopLive* live, const CopRequest& req) {
     }
     st.note_fire();
     r.body = json_ok(true, d.reason);
+    return r;
+  }
+  if (req.method == "POST" && req.path == "/api/reset") {
+    st.reset_sil();
+    r.body = json_ok(true, "reset");
     return r;
   }
 

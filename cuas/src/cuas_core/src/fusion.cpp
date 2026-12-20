@@ -250,7 +250,10 @@ FusionOutput FusionFilter::update(double t_now, const Ownship& own) {
     const Vec3 rr = x_.p - own.state.p;
     const Vec3 vr = x_.v - own.state.v;
     out.range_m = rr.norm();
-    out.t_go_s = time_to_go(rr, vr, std::max(own.state.v.norm(), 8.0));
+    const auto lead = solve_lead_intercept(own.state.p, x_.p, x_.v);
+    out.intercept_feasible = lead.feasible;
+    out.intercept_ned = lead.intercept_ned;
+    out.t_go_s = lead.feasible ? lead.t_go_s : time_to_go(rr, vr, std::max(own.state.v.norm(), kInterceptorCruiseMps));
     out.predicted_miss_m = predicted_miss(rr, vr, std::min(out.t_go_s, 30.0));
   }
   return out;

@@ -73,7 +73,7 @@ struct HandoverGates {
   double target_size_m_default = 2.0;
   double aspect_max = 2.5;
   double smoothness_min = 0.45;
-  double speed_mps_max = 45.0;
+  double speed_mps_max = kTargetVMaxMps;
   double kinematics_min = 0.50;
   double discrim_fused_min = 0.55;
 

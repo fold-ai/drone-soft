@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <string>
+
 using namespace cuas;
 
 static ModeInput base(double t) {
@@ -75,6 +77,19 @@ TEST(ModeMachine, CoastThenAbortOnDropout) {
   o = mm.step(in);
   EXPECT_EQ(o.mode, Mode::Abort);
   EXPECT_TRUE(o.abort_effector);
+}
+
+TEST(ModeMachine, AbortOnKinematicInfeasible) {
+  ModeMachine mm;
+  auto in = base(0);
+  mm.step(in);
+  in.arm_takeoff_granted = true;
+  in.uplink_fresh = true;
+  mm.step(in);
+  in.intercept_feasible = false;
+  auto o = mm.step(in);
+  EXPECT_EQ(o.mode, Mode::Abort);
+  EXPECT_NE(o.reason.find("infeasible"), std::string::npos);
 }
 
 TEST(ModeMachine, AbortOnGeofence) {

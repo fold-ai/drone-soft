@@ -27,6 +27,13 @@ def generate_launch_description() -> LaunchDescription:
     auto_arm = LaunchConfiguration("auto_arm")
     http_port = LaunchConfiguration("http_port")
 
+    # Envelope is km/h; convert once. Nodes consume m/s.
+    kmh_to_mps = 1000.0 / 3600.0
+    interceptor_vmin_mps = 400.0 * kmh_to_mps
+    interceptor_vmax_mps = 600.0 * kmh_to_mps
+    hostile_kmh = 200.0  # inside 100–800 km/h UAS envelope
+    hostile_vn_mps = -hostile_kmh * kmh_to_mps
+
     onboard_params = {
         "require_canister_launch": True,
         "t_coast_s": 2.0,
@@ -35,7 +42,10 @@ def generate_launch_description() -> LaunchDescription:
         "r_seeker_lock_m": 80.0,
         "r_seeker_min_m": 1.0,
         "r_engage_m": 25.0,
-        "geofence_radius_m": 1500.0,
+        "geofence_radius_m": 2000.0,
+        "v_min_mps": interceptor_vmin_mps,
+        "v_max_mps": interceptor_vmax_mps,
+        "use_apn": True,
         "min_seeker_quality": 0.25,
         "he_max_rad": 0.8,
         "closing_mps_min": 0.5,
@@ -173,10 +183,10 @@ def generate_launch_description() -> LaunchDescription:
                         "inject_bird": True,
                         "uas_sigma_m": 2.0,
                         "http_port": http_port,
-                        "target_n": 40.0,
-                        "target_e": 0.3,
-                        "target_d": -7.0,
-                        "target_vn": -3.0,
+                        "target_n": 1600.0,
+                        "target_e": 80.0,
+                        "target_d": -80.0,
+                        "target_vn": hostile_vn_mps,
                         "target_ve": 0.0,
                         "target_vd": 0.0,
                         "bird_n": 22.0,

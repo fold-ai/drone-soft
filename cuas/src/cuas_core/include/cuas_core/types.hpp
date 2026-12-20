@@ -79,6 +79,21 @@ inline bool covariance_usable(const Mat6& P) {
   return true;
 }
 
+/// Envelope is specified in km/h; convert once. Loops use m/s only.
+inline constexpr double kKmhToMps = 1000.0 / 3600.0;
+inline constexpr double kmh_to_mps(double kmh) { return kmh * kKmhToMps; }
+inline constexpr double kInterceptorVMinKmh = 400.0;
+inline constexpr double kInterceptorVMaxKmh = 600.0;
+inline constexpr double kInterceptorCruiseKmh = 500.0;
+inline constexpr double kTargetVMinKmh = 100.0;
+inline constexpr double kTargetVMaxKmh = 800.0;
+inline constexpr double kInterceptorVMinMps = kmh_to_mps(kInterceptorVMinKmh);
+inline constexpr double kInterceptorVMaxMps = kmh_to_mps(kInterceptorVMaxKmh);
+inline constexpr double kInterceptorCruiseMps = kmh_to_mps(kInterceptorCruiseKmh);
+inline constexpr double kTargetVMinMps = kmh_to_mps(kTargetVMinKmh);
+inline constexpr double kTargetVMaxMps = kmh_to_mps(kTargetVMaxKmh);
+inline constexpr double kInterceptTGoMaxS = 60.0;
+
 struct Designation {
   uint64_t track_id = 0;
   double designated_at_s = 0.0;
@@ -154,6 +169,8 @@ struct FusionOutput {
   double t_go_s = 0.0;
   double predicted_miss_m = 0.0;
   double range_m = 0.0;
+  Vec3 intercept_ned = Vec3::Zero();
+  bool intercept_feasible = false;
 };
 
 struct GuidanceCommand {
@@ -169,12 +186,19 @@ struct GuidanceCommand {
   bool velocity_valid = true;
   bool acceleration_valid = true;
   double yaw_rate_rps = 0.0;  // body-rate analog for REACQUIRE / keep-in-FOV
+  bool kinematic_feasible = true;
+  const char* infeasible_reason = "";
 };
 
 struct GuidanceConfig {
   double nav_constant = 4.0;
   double a_max_mps2 = 25.0;
-  double v_max_mps = 30.0;
+  double v_min_mps = kInterceptorVMinMps;
+  double v_max_mps = kInterceptorVMaxMps;
+  double target_v_min_mps = kTargetVMinMps;
+  double target_v_max_mps = kTargetVMaxMps;
+  double t_go_max_s = kInterceptTGoMaxS;
+  double fence_radius_m = 2000.0;
   double dt_horizon_s = 0.2;
   double r_eff_m = 8.0;
   double r_engage_m = 25.0;
@@ -210,6 +234,7 @@ struct ModeInput {
   double seeker_quality = 0.0;
   bool geofence_ok = true;
   bool intercept_in_fence = true;
+  bool intercept_feasible = true;
   bool inhibit_people = false;
   bool inhibit_ground = false;
   bool operator_abort = false;

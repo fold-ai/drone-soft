@@ -72,6 +72,7 @@ class GroundStation {
   void abort(const char* note);
   void rtb(const char* note);
   void note_fire();
+  void reset_sil();
   void set_inhibit_people(bool v);
   void set_inhibit_ground(bool v);
   void set_inhibit_latch(bool v);
