@@ -16,6 +16,7 @@ enum class HitlCommand : uint8_t {
   Fire = 6,      // HITL-gated; net/inert only — never EMP/HPM
   Watchdog = 7,  // 5 Hz dead-man
   Rtb = 8,       // return-to-base; same safing as abort, Mode::Rtb on air
+  Reset = 9,     // SIL restow: clear designation/arm/abort, canister STOWED
 };
 
 struct HitlState {
@@ -44,6 +45,14 @@ class HitlController {
   void mark_designated() { s_.designated = true; }
 
   void mark_arm_requested() { s_.arm_requested = true; }
+
+  /// SIL restow: idle station, FIRE gated, no abort latch.
+  void reset() {
+    s_ = HitlState{};
+    s_.site_clear = true;
+    s_.pending_command = static_cast<uint8_t>(HitlCommand::Reset);
+    s_.pending_note = "SIL reset";
+  }
 
   /// Abort always latches. Works with or without designation.
   void abort(const char* note) {

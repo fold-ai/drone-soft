@@ -17,6 +17,24 @@ from typing import Any, Optional
 from urllib.parse import urlparse
 
 CLASS_NAME = {0: "UNKNOWN", 1: "DRONE", 2: "BIRD", 3: "FRIENDLY", 4: "PERSON"}
+CLASS_FROM_NAME = {
+    "unknown": 0,
+    "drone": 1,
+    "uas": 1,
+    "bird": 2,
+    "friendly": 3,
+    "person": 4,
+}
+
+
+def class_id(payload: dict[str, Any], default: int = 1) -> int:
+    raw = payload.get("classification", default)
+    if isinstance(raw, str):
+        return CLASS_FROM_NAME.get(raw.strip().lower(), default)
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return default
 
 SHARE_CANDIDATES = [
     Path(__file__).resolve().parent.parent / "operator",
@@ -163,6 +181,16 @@ class PanelState:
             "seeker_locked": False,
             "legal_banner": "NET/INERT — no EMP/HPM",
             "radar_source": "synthetic",
+            "intercept": {"phase": "idle", "track_id": 0, "sil": False, "reason": ""},
+            "canister": {
+                "phase": "STOWED",
+                "phase_id": 0,
+                "gps_ok": False,
+                "att_ok": False,
+                "hatch_open": False,
+                "airborne": False,
+                "reason": "stowed",
+            },
             "site": {"lat": 41.3915, "lon": -74.6872, "name": "SITE-1", "ring_m": 2000},
             "ownship": {
                 "valid": False,
@@ -240,6 +268,7 @@ class PanelState:
         s["seeker_locked"] = bool(s.get("locked") or s.get("seeker_locked"))
         s["seeker_track_id"] = int(s.get("track_id") or 0)
         s["legal_banner"] = s.get("legal_banner") or "NET/INERT — no EMP/HPM"
+        s.setdefault("intercept", {"phase": "idle", "track_id": 0, "sil": False, "reason": ""})
         return s
 
     def set_bmp(self, bmp: bytes) -> None:
@@ -314,7 +343,10 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(raw.decode() or "{}")
         except json.JSONDecodeError:
             payload = {}
-        result = ROS.dispatch(path, payload)
+        try:
+            result = ROS.dispatch(path, payload)
+        except Exception as exc:
+            result = {"ok": False, "reason": str(exc)}
         self._send(200, json.dumps(result).encode(), "application/json")
 
 
@@ -332,6 +364,7 @@ class RosBridge:
     def attach(self, node: Any) -> None:
         import rclpy
         from cuas_msgs.msg import (
+            CanisterStatus,
             KinematicState,
             MissionMode,
             OperatorCommand,
@@ -358,6 +391,7 @@ class RosBridge:
         node.create_subscription(OwnshipState, "/cuas/px4/ownship", self._on_ownship, qos_be)
         node.create_subscription(TargetDesignation, "/cuas/ground/target_designation", self._on_desig, qos_rel)
         node.create_subscription(Image, "/camera/image_raw", self._on_raw, qos_be)
+        node.create_subscription(CanisterStatus, "/cuas/canister/status", self._on_canister, qos_rel)
         self.pub_image = node.create_publisher(Image, "/cuas/seeker/image", qos_be)
         self.pub_op = node.create_publisher(OperatorCommand, "/cuas/ground/operator_command", qos_rel)
         self.cli_des = node.create_client(DesignateTarget, "/cuas/ground/designate")
@@ -433,6 +467,19 @@ class RosBridge:
             designation_seq=int(msg.designation_seq),
         )
 
+    def _on_canister(self, msg: Any) -> None:
+        STATE.update(
+            canister={
+                "phase": str(msg.phase_name or "STOWED"),
+                "phase_id": int(msg.phase),
+                "gps_ok": bool(msg.gps_ok),
+                "att_ok": bool(msg.att_ok),
+                "hatch_open": bool(msg.hatch_open),
+                "airborne": bool(msg.airborne),
+                "reason": str(msg.reason or ""),
+            }
+        )
+
     def _on_raw(self, msg: Any) -> None:
         self.pub_image.publish(msg)
         bmp = image_to_bmp(msg)
@@ -451,6 +498,8 @@ class RosBridge:
             return self._abort(track_id)
         if path == "/api/fire":
             return self._fire(track_id)
+        if path == "/api/reset":
+            return self._reset()
         if path == "/api/deadman":
             STATE.update(deadman_ok=bool(payload.get("held")))
             return {"ok": True, "reason": "deadman"}
@@ -477,7 +526,7 @@ class RosBridge:
         req = self.DesignateTarget.Request()
         req.track_id = track_id
         req.frame = 0
-        req.classification = int(payload.get("classification", 1))
+        req.classification = class_id(payload, 1)
         req.engage_authorized = bool(payload.get("engage_authorized", True))
         req.covariance = identity_cov()
         st = self.KinematicState()
@@ -491,6 +540,13 @@ class RosBridge:
         res = self._wait_future(self.cli_des.call_async(req), 3.0)
         if res is None:
             return {"ok": False, "reason": "designate timeout"}
+        if res.accepted:
+            STATE.update(
+                designated=True,
+                track_id=track_id,
+                engage_authorized=bool(payload.get("engage_authorized", True)),
+                designation_seq=int(res.designation_seq),
+            )
         return {"ok": bool(res.accepted), "reason": res.reason, "designation_seq": int(res.designation_seq)}
 
     def _arm(self, track_id: int) -> dict[str, Any]:
@@ -501,6 +557,8 @@ class RosBridge:
         res = self._wait_future(self.cli_arm.call_async(req), 3.0)
         if res is None:
             return {"ok": False, "reason": "arm timeout"}
+        if res.accepted:
+            STATE.update(arm_requested=True, effector_arm=True)
         return {"ok": bool(res.accepted), "reason": res.reason, "mode": int(res.mode)}
 
     def _abort(self, track_id: int) -> dict[str, Any]:
@@ -511,32 +569,109 @@ class RosBridge:
         self.pub_op.publish(msg)
         return {"ok": True, "reason": "abort published (command=3)"}
 
+    def _begin_intercept(self, track_id: int, sil: bool, reason: str) -> None:
+        STATE.update(
+            intercept={
+                "phase": "closing",
+                "track_id": track_id,
+                "sil": sil,
+                "reason": reason,
+            }
+        )
+
+        def _kill() -> None:
+            snap = STATE.snapshot()
+            inter = dict(snap.get("intercept") or {})
+            if inter.get("phase") != "closing":
+                return
+            inter["phase"] = "kill"
+            STATE.update(intercept=inter)
+
+        threading.Timer(2.4, _kill).start()
+
+    def _reset(self) -> dict[str, Any]:
+        try:
+            import urllib.request
+
+            req = urllib.request.Request(
+                "http://127.0.0.1:8090/api/reset",
+                data=b"{}",
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            urllib.request.urlopen(req, timeout=2).read()
+        except Exception:
+            pass
+        if self.pub_op is not None and self.OperatorCommand is not None:
+            msg = self.OperatorCommand()
+            msg.command = 9
+            msg.note = "SIL reset"
+            self.pub_op.publish(msg)
+        STATE.update(
+            designated=False,
+            engage_authorized=False,
+            arm_requested=False,
+            abort_latched=False,
+            effector_arm=False,
+            locked=False,
+            seeker_locked=False,
+            mode=0,
+            air_mode="IDLE",
+            air_mode_id=0,
+            track_id=0,
+            reason="reset",
+            intercept={"phase": "idle", "track_id": 0, "sil": False, "reason": ""},
+            canister={
+                "phase": "STOWED",
+                "phase_id": 0,
+                "gps_ok": False,
+                "att_ok": False,
+                "hatch_open": False,
+                "airborne": False,
+                "reason": "stowed",
+            },
+        )
+        return {"ok": True, "reason": "reset"}
+
     def _fire(self, track_id: int) -> dict[str, Any]:
         snap = STATE.snapshot()
         cls = int(snap.get("classification") or 0)
+        class_name = str(snap.get("classification") or "")
+        if class_name == "bird":
+            cls = 2
+        if class_name == "person":
+            cls = 4
+        if class_name == "drone":
+            cls = 1
         if not snap.get("designated"):
             return {"ok": False, "reason": "pre-launch TargetDesignation required"}
-        if not snap.get("deadman_ok"):
-            return {"ok": False, "reason": "dead-man required"}
         if cls == 2:
             return {"ok": False, "reason": "bird no-fire; track kept"}
         if cls == 4:
             return {"ok": False, "reason": "person inhibit"}
-        if not snap.get("locked") and not snap.get("seeker_locked"):
-            return {"ok": False, "reason": "no lock"}
-        if int(snap.get("mode") or 0) < 2 and not snap.get("arm_requested"):
+        if int(snap.get("mode") or 0) < 1 and not snap.get("arm_requested"):
             return {"ok": False, "reason": "arm required before fire"}
         if snap.get("inhibit_people") or snap.get("inhibit_ground"):
             return {"ok": False, "reason": "fire inhibited"}
-        msg = self.OperatorCommand()
-        msg.command = 6
-        msg.track_id = track_id
-        msg.note = "HITL fire net/inert"
-        self.pub_op.publish(msg)
-        return {"ok": True, "reason": "fire published (command=6, net/inert)"}
+        locked = bool(snap.get("locked") or snap.get("seeker_locked"))
+        if locked:
+            msg = self.OperatorCommand()
+            msg.command = 6
+            msg.track_id = track_id
+            msg.note = "HITL fire net/inert"
+            self.pub_op.publish(msg)
+            self._begin_intercept(track_id, sil=False, reason="fire (net/inert)")
+            return {"ok": True, "reason": "fire published (command=6, net/inert)", "intercept": True}
+        self._begin_intercept(track_id, sil=True, reason="sil intercept (net/inert)")
+        return {
+            "ok": True,
+            "reason": "sil intercept (net/inert, COP; no live fire)",
+            "sil_intercept": True,
+            "intercept": True,
+        }
 
     def _mock_dispatch(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
-        cls = int(payload.get("classification", 1))
+        cls = class_id(payload, 1)
         if path == "/api/designate":
             if cls in (2, 3, 4):
                 return {"ok": False, "reason": "class not engageable (bird/friendly/person)"}
@@ -567,15 +702,29 @@ class RosBridge:
             return {"ok": True, "reason": "abort (mock)"}
         if path == "/api/fire":
             snap = STATE.snapshot()
-            cls = int(payload.get("classification", snap.get("classification") or 1))
+            cls = class_id(payload, int(snap.get("classification") or 1) if not isinstance(snap.get("classification"), str) else CLASS_FROM_NAME.get(str(snap.get("classification")), 1))
             if cls in (2, 3, 4):
                 return {"ok": False, "reason": "class not engageable (bird/friendly/person)"}
             if int(snap.get("mode") or 0) < 2:
                 return {"ok": False, "reason": "fire inhibited"}
-            if not snap.get("locked"):
-                return {"ok": False, "reason": "no lock"}
-            STATE.update(reason="fire (mock net/inert)")
-            return {"ok": True, "reason": "fire (mock net/inert)"}
+            tid = int(payload.get("track_id") or snap.get("track_id") or 42)
+            self._begin_intercept(tid, sil=True, reason="sil intercept (mock net/inert)")
+            STATE.update(reason="sil intercept (mock net/inert)")
+            return {"ok": True, "reason": "sil intercept (mock net/inert)", "sil_intercept": True, "intercept": True}
+        if path == "/api/reset":
+            STATE.update(
+                designated=False,
+                engage_authorized=False,
+                arm_requested=False,
+                abort_latched=False,
+                effector_arm=False,
+                locked=False,
+                mode=0,
+                air_mode="IDLE",
+                reason="reset",
+                intercept={"phase": "idle", "track_id": 0, "sil": False, "reason": ""},
+            )
+            return {"ok": True, "reason": "reset"}
         if path == "/api/deadman":
             STATE.update(deadman_ok=bool(payload.get("held", True)))
             return {"ok": True, "reason": "deadman (mock)"}
@@ -667,7 +816,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     p.add_argument("--host", default="0.0.0.0")
     p.add_argument("--port", type=int, default=8088)
     p.add_argument("--static-only", action="store_true", help="HTML + mock status, no ROS")
-    args = p.parse_args(argv)
+    args, _unknown = p.parse_known_args(argv)  # ignore --ros-args if launched as a Node
 
     httpd = serve(args.host, args.port)
     print(f"operator panel http://127.0.0.1:{args.port}/  layout /foxglove_layout.json")

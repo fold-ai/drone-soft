@@ -12,6 +12,7 @@ interface LeafletMap {
   setView(ll: [number, number], z: number): LeafletMap;
   addLayer(layer: LeafletLayer): LeafletMap;
   removeLayer(layer: LeafletLayer): LeafletMap;
+  hasLayer?(layer: LeafletLayer): boolean;
   on(ev: string, fn: (e: { latlng: { lat: number; lng: number } }) => void): LeafletMap;
   getContainer(): HTMLElement;
   zoomIn(): void;

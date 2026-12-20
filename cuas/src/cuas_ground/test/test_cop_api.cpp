@@ -130,6 +130,32 @@ TEST(CopApi, HttpDispatchFireAndAbort) {
   EXPECT_TRUE(st.hitl().abort_latched);
 }
 
+TEST(CopApi, ResetClearsDesignationArmAbort) {
+  GroundStation st;
+  seed(&st);
+  ASSERT_TRUE(st.designate(42, Classification::Uas, true, 1.0).accepted);
+  st.set_deadman(true, 1.0);
+  st.tick(1.05);
+  ASSERT_TRUE(st.request_arm(42).accepted);
+  st.abort("test abort");
+  EXPECT_TRUE(st.hitl().abort_latched);
+  EXPECT_TRUE(st.snapshot().designated);
+
+  CopRequest req;
+  req.method = "POST";
+  req.path = "/api/reset";
+  req.body = "{}";
+  CopLive live;
+  const auto r = dispatch_cop(st, &live, req);
+  EXPECT_EQ(r.code, 200);
+  EXPECT_FALSE(st.snapshot().designated);
+  EXPECT_FALSE(st.hitl().abort_latched);
+  EXPECT_FALSE(st.hitl().arm_requested);
+  EXPECT_FALSE(st.hitl().rtb_latched);
+  std::string note;
+  EXPECT_EQ(st.take_pending_command(&note), static_cast<uint8_t>(HitlCommand::Reset));
+}
+
 TEST(CopApi, RtbCommandIsEight) {
   GroundStation st;
   seed(&st);

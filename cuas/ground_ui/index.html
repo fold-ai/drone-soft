@@ -124,9 +124,13 @@
     }
     .hud-card .big { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink); }
     .zoom-btn {
-      width: 32px; height: 32px; border: 1px solid var(--line); background: #1e1e1ef2;
-      color: #c0c0c0; cursor: pointer;
+      min-width: 32px; height: 32px; padding: 0 6px; border: 1px solid var(--line); background: #1e1e1ef2;
+      color: #c0c0c0; cursor: pointer; font: 10px/1 inherit;
     }
+    .leaflet-control-attribution {
+      background: #1e1e1ef2 !important; color: #8c8c8c !important;
+    }
+    #btn-reset { background: #2a2a2a; color: var(--ink); }
     .footer-lla {
       pointer-events: none; position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
       z-index: 500; background: #1e1e1ef2; border: 1px solid var(--line);
@@ -252,7 +256,8 @@
       <main class="map-wrap" aria-label="Satellite map">
         <div id="cop-map"></div>
         <div class="map-hud top">
-          <div class="hud-card">SITE-1 · rural plot · 2 km ring</div>
+          <div class="hud-card">World map · Esri / OSM</div>
+          <div id="intercept-banner" class="hud-card" style="display:none;color:#FF0000;font-weight:700">INTERCEPT</div>
           <div class="hud-card">Anchored to <span id="hud-tgt">—</span></div>
         </div>
         <div class="map-hud bl">
@@ -266,7 +271,10 @@
           · <span id="cursor-mgrs">18T WL 00000 00000</span>
         </div>
         <div class="map-hud br">
-          <button type="button" class="zoom-btn" id="btn-frame" title="Frame">F</button>
+          <button type="button" class="zoom-btn" id="btn-world" title="World">W</button>
+          <button type="button" class="zoom-btn" id="btn-sat" title="Satellite">SAT</button>
+          <button type="button" class="zoom-btn" id="btn-osm" data-tile="https://tile.openstreetmap.org/{z}/{x}/{y}.png" title="OpenStreetMap">OSM</button>
+          <button type="button" class="zoom-btn" id="btn-frame" title="Frame site">F</button>
           <button type="button" class="zoom-btn" id="zoom-in">+</button>
           <button type="button" class="zoom-btn" id="zoom-out">−</button>
         </div>
@@ -285,6 +293,7 @@
               <span id="mission-state" class="mute">Idle</span>
             </div>
             <p class="mute" style="margin:8px 0 0">Designated <span id="desig">none</span></p>
+            <p class="mute">Canister <span id="canister-phase">STOWED</span></p>
             <div id="mode" class="mode" style="margin-top:6px">IDLE</div>
             <div class="mute" id="lockstate">NO LOCK</div>
             <div class="bar"><div id="lockbar"></div></div>
@@ -311,6 +320,7 @@
             <button id="deadman-hold" type="button">HOLD DEAD-MAN</button>
             <button id="btn-inhibit" type="button">INHIBIT</button>
             <button id="btn-clear" type="button">CLEAR INHIBIT</button>
+            <button id="btn-reset" type="button">RESET</button>
             <button id="btn-abort" type="button">ABORT</button>
             <p class="meta">Abort note: <span id="abortnote">—</span></p>
             <div id="cmdlog">Designate a UAS track before arm. Fire is gated (lock + arm + drone). Abort is always live.</div>

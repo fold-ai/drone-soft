@@ -167,6 +167,16 @@ void GroundStation::rtb(const char* note) { hitl_.rtb(note); }
 
 void GroundStation::note_fire() { hitl_.note_fire(); }
 
+void GroundStation::reset_sil() {
+  hitl_.reset();
+  designation_.reset();
+  designation_seq_ = 0;
+  uplink_seq_ = 0;
+  for (auto& kv : tracks_) {
+    kv.second.designated = false;
+  }
+}
+
 void GroundStation::set_inhibit_people(bool v) { hitl_.set_inhibit_people(v); }
 
 void GroundStation::set_inhibit_ground(bool v) { hitl_.set_inhibit_ground(v); }

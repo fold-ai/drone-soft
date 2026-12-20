@@ -52,6 +52,16 @@ void CanisterNode::on_operator(const cuas_msgs::msg::OperatorCommand::SharedPtr 
   if (msg->command == 2) {
     arm_requested_ = true;
   }
+  if (msg->command == 9) {
+    machine_.reset();
+    operator_abort_ = false;
+    abort_latched_ = false;
+    designated_ = false;
+    deadman_ok_ = false;
+    arm_requested_ = false;
+    inhibit_ = false;
+    RCLCPP_INFO(get_logger(), "SIL reset: canister STOWED");
+  }
 }
 
 void CanisterNode::tick() {

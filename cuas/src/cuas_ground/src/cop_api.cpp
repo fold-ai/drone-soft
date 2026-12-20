@@ -445,6 +445,11 @@ CopReply dispatch_cop(GroundStation& st, CopLive* live, const CopRequest& req) {
     r.body = json_ok(true, d.reason);
     return r;
   }
+  if (req.method == "POST" && req.path == "/api/reset") {
+    st.reset_sil();
+    r.body = json_ok(true, "reset");
+    return r;
+  }
 
   r.body = encode_cop_json(st, L);
   return r;

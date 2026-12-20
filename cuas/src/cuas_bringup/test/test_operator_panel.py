@@ -62,6 +62,9 @@ class TestOperatorPanelAssets(unittest.TestCase):
             "Speed / Alt",
             "btnFire",
             "cursor-lla",
+            "btn-world",
+            "btn-reset",
+            "tile.openstreetmap.org",
         ):
             self.assertIn(needle, html)
         self.assertIn("id=\"btnFire\"", html)
@@ -102,12 +105,20 @@ class TestOperatorPanelHttp(unittest.TestCase):
 
             bird = post("/api/designate", {"track_id": 7, "classification": 2, "engage_authorized": True})
             self.assertFalse(bird["ok"])
+            named = post("/api/designate", {"track_id": 7, "classification": "drone", "engage_authorized": True})
+            self.assertTrue(named["ok"], named)
             des = post("/api/designate", {"track_id": 7, "classification": 1, "engage_authorized": True})
             self.assertTrue(des["ok"])
             arm = post("/api/arm", {"track_id": 7})
             self.assertTrue(arm["ok"])
-            fire_early = post("/api/fire", {"track_id": 7})
-            self.assertFalse(fire_early["ok"])
+            fire = post("/api/fire", {"track_id": 7})
+            self.assertTrue(fire["ok"])
+            self.assertTrue(fire.get("sil_intercept") or fire.get("intercept"))
+            with urllib.request.urlopen("http://127.0.0.1:18088/api/status", timeout=1) as r:
+                mid = json.loads(r.read().decode())
+            self.assertEqual((mid.get("intercept") or {}).get("phase"), "closing")
+            rst = post("/api/reset", {})
+            self.assertTrue(rst["ok"])
             abort = post("/api/abort", {"track_id": 7})
             self.assertTrue(abort["ok"])
             with urllib.request.urlopen("http://127.0.0.1:18088/api/status", timeout=1) as r:

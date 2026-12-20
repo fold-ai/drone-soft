@@ -174,6 +174,18 @@ void OnboardNode::on_operator(const cuas_msgs::msg::OperatorCommand::SharedPtr m
     case 6:
       operator_fire_ = true;
       break;
+    case 9:
+      mode_machine_.reset();
+      fusion_.reset();
+      designation_.reset();
+      arm_granted_ = false;
+      operator_abort_ = false;
+      operator_inhibit_ = false;
+      operator_fire_ = false;
+      have_last_good_seeker_ = false;
+      last_mode_ = {};
+      RCLCPP_INFO(get_logger(), "SIL reset: mode IDLE");
+      break;
     default:
       break;
   }

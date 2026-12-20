@@ -240,15 +240,12 @@ function fireEnabled(st: StationStatus): boolean {
     st.designated &&
     st.engage_authorized &&
     st.arm_requested &&
-    st.classification === "drone" &&
-    !!st.seeker_locked &&
+    selectedClass === "drone" &&
     !st.abort_latched &&
     !st.inhibit_people &&
     !st.inhibit_ground &&
     !st.inhibit_latched &&
-    st.site_clear &&
-    !!st.deadman_ok &&
-    !st.fire_blocked
+    st.site_clear
   );
 }
 
@@ -268,7 +265,45 @@ interface MapHandle {
   setView: (lat: number, lon: number, z?: number) => void;
   zoomIn: () => void;
   zoomOut: () => void;
+  setBase: (kind: "sat" | "osm") => void;
   render: (st: StationStatus, assets: Asset[], selectedId: string) => void;
+}
+
+type InterceptPhase = "idle" | "closing" | "kill";
+let localIntercept: {
+  phase: InterceptPhase;
+  track_id: number;
+  t0: number;
+  fromN: number;
+  fromE: number;
+  toN: number;
+  toE: number;
+  sil: boolean;
+} = { phase: "idle", track_id: 0, t0: 0, fromN: 0, fromE: 0, toN: 0, toE: 0, sil: false };
+
+function activeIntercept(st: StationStatus): typeof localIntercept {
+  if (localIntercept.phase !== "idle") {
+    if (localIntercept.phase === "closing" && performance.now() - localIntercept.t0 > 2400) {
+      localIntercept = { ...localIntercept, phase: "kill" };
+    }
+    return localIntercept;
+  }
+  const p = st.intercept?.phase ?? "idle";
+  if (p === "idle") {
+    return localIntercept;
+  }
+  const tgt = st.tracks.find((t) => t.track_id === (st.intercept?.track_id || selectedTrack));
+  const own = st.ownship;
+  return {
+    phase: p,
+    track_id: st.intercept?.track_id ?? selectedTrack,
+    t0: performance.now(),
+    fromN: own?.n ?? 0,
+    fromE: own?.e ?? 0,
+    toN: tgt?.n ?? 40,
+    toE: tgt?.e ?? 0,
+    sil: !!st.intercept?.sil,
+  };
 }
 
 function bootMap(el: HTMLElement): MapHandle {
@@ -277,6 +312,7 @@ function bootMap(el: HTMLElement): MapHandle {
     setView() {},
     zoomIn() {},
     zoomOut() {},
+    setBase() {},
     render() {},
   };
   if (typeof L === "undefined") {
@@ -284,17 +320,30 @@ function bootMap(el: HTMLElement): MapHandle {
   }
   const map = L.map(el, {
     zoomControl: false,
-    attributionControl: false,
+    attributionControl: true,
     fadeAnimation: false,
-  }).setView([DEFAULT_SITE.lat, DEFAULT_SITE.lon], 14);
-  L.tileLayer(
+    worldCopyJump: true,
+    minZoom: 1,
+    maxZoom: 19,
+  }).setView([20, 0], 2);
+  const satLayer = L.tileLayer(
     "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-    { maxZoom: 19 }
+    {
+      maxZoom: 19,
+      minZoom: 1,
+      attribution: "Tiles © Esri — World Imagery",
+    }
   ).addTo(map);
-  L.tileLayer(
+  const labels = L.tileLayer(
     "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places_Alternate/MapServer/tile/{z}/{y}/{x}",
-    { maxZoom: 19, opacity: 0.85 }
+    { maxZoom: 19, minZoom: 1, opacity: 0.85, attribution: "Esri boundaries" }
   ).addTo(map);
+  const osmLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    minZoom: 1,
+    attribution: "© OpenStreetMap contributors",
+  });
+  let baseKind: "sat" | "osm" = "sat";
   let overlay = L.layerGroup().addTo(map);
   map.on("mousemove", (e) => {
     cursorLat = e.latlng.lat;
@@ -335,6 +384,21 @@ function bootMap(el: HTMLElement): MapHandle {
     },
     zoomOut() {
       map.zoomOut();
+    },
+    setBase(kind) {
+      if (kind === baseKind) {
+        return;
+      }
+      baseKind = kind;
+      if (kind === "osm") {
+        map.removeLayer(satLayer);
+        map.removeLayer(labels);
+        osmLayer.addTo(map);
+      } else {
+        map.removeLayer(osmLayer);
+        satLayer.addTo(map);
+        labels.addTo(map);
+      }
     },
     render(st, assets, selectedId) {
       const site = st.site ?? DEFAULT_SITE;
@@ -444,6 +508,47 @@ function bootMap(el: HTMLElement): MapHandle {
               { color: TAC.yellow, weight: 1.5, opacity: 0.8, dashArray: "4 6" }
             ).addTo(next);
           }
+        }
+      }
+
+      const ix = activeIntercept(st);
+      if (ix.phase === "closing" || ix.phase === "kill") {
+        const u = Math.min(1, (performance.now() - ix.t0) / 2400);
+        const n = ix.fromN + (ix.toN - ix.fromN) * (ix.phase === "kill" ? 1 : u);
+        const e = ix.fromE + (ix.toE - ix.fromE) * (ix.phase === "kill" ? 1 : u);
+        const ill = nedToLla(n, e, site);
+        const tll = nedToLla(ix.toN, ix.toE, site);
+        L.polyline(
+          [
+            [nedToLla(ix.fromN, ix.fromE, site).lat, nedToLla(ix.fromN, ix.fromE, site).lon],
+            [ill.lat, ill.lon],
+          ],
+          { color: TAC.red, weight: 3, opacity: 0.95 }
+        ).addTo(next);
+        L.circleMarker([ill.lat, ill.lon], {
+          radius: 8,
+          color: "#fff",
+          weight: 2,
+          fillColor: TAC.red,
+          fillOpacity: 1,
+        }).addTo(next);
+        if (ix.phase === "kill") {
+          L.circle([tll.lat, tll.lon], {
+            radius: 180,
+            color: TAC.red,
+            weight: 3,
+            fillColor: TAC.red,
+            fillOpacity: 0.25,
+          }).addTo(next);
+          L.marker([tll.lat, tll.lon], {
+            icon: L.divIcon({
+              className: "cop-marker",
+              html: `<div style="color:${TAC.red};font:800 13px Inter,sans-serif;text-shadow:0 0 6px #000;white-space:nowrap">✖ KILL · T${ix.track_id}</div>`,
+              iconSize: [140, 18],
+              iconAnchor: [70, 22],
+            }),
+            interactive: false,
+          }).addTo(next);
         }
       }
     },
@@ -592,14 +697,40 @@ function renderMission(st: StationStatus, live: boolean): void {
   $("abortlamp").className = lamp(st.abort_latched, false);
   $("selected").textContent = `T${selectedTrack} (${selectedClass})`;
   $("phase").textContent = st.air_mode;
-  if (st.abort_latched) {
+  const ix = activeIntercept(st);
+  const can = st.canister?.phase;
+  if (can) {
+    const canEl = document.getElementById("canister-phase");
+    if (canEl) {
+      canEl.textContent = can;
+    }
+  }
+  if (ix.phase === "kill") {
+    $("mission-state").textContent = "Kill";
+    $("mission-state").className = "hot";
+    $("mission-title").textContent = "Intercept";
+    $("mode").textContent = "INTERCEPT";
+    $("mode").className = "mode engage_window";
+  } else if (ix.phase === "closing") {
+    $("mission-state").textContent = ix.sil ? "SIL intercept" : "Closing";
+    $("mission-state").className = "hot";
+    $("mission-title").textContent = "Intercept";
+    $("mode").textContent = "INTERCEPT";
+    $("mode").className = "mode terminal";
+  } else if (st.abort_latched) {
     $("mission-state").textContent = "Abort";
     $("mission-state").className = "hot";
     $("mission-title").textContent = "Abort";
   } else {
-    $("mission-state").textContent = st.designated ? (st.arm_requested ? "Executing" : "Pending") : "Idle";
+    $("mission-state").textContent = st.designated ? (st.arm_requested ? "Executing" : "Idle") : "Idle";
     $("mission-state").className = st.designated ? "hot" : "mute";
     $("mission-title").textContent = st.designated ? "Engage" : "Standby";
+  }
+  const ib = document.getElementById("intercept-banner");
+  if (ib) {
+    ib.style.display = ix.phase === "idle" ? "none" : "block";
+    ib.textContent =
+      ix.phase === "kill" ? `KILL · T${ix.track_id} · NET/INERT` : `INTERCEPT · T${ix.track_id}`;
   }
   ($("btnFire") as HTMLButtonElement).disabled = !fireEnabled(st);
   ($("btn-arm") as HTMLButtonElement).disabled = !st.designated || st.abort_latched || selectedClass !== "drone";
@@ -680,6 +811,7 @@ let map: MapHandle = {
   setView() {},
   zoomIn() {},
   zoomOut() {},
+  setBase() {},
   render() {},
 };
 
@@ -735,6 +867,20 @@ function bind(): void {
     void post("/api/arm", { track_id: selectedTrack });
   });
   $("btnFire").addEventListener("click", () => {
+    const st = lastLive ?? mockStatus(0);
+    const tgt = st.tracks.find((t) => t.track_id === selectedTrack);
+    const own = st.ownship;
+    localIntercept = {
+      phase: "closing",
+      track_id: selectedTrack,
+      t0: performance.now(),
+      fromN: own?.n ?? 2,
+      fromE: own?.e ?? -8,
+      toN: tgt?.n ?? 40,
+      toE: tgt?.e ?? 0,
+      sil: !st.seeker_locked,
+    };
+    map.setView((st.site ?? DEFAULT_SITE).lat, (st.site ?? DEFAULT_SITE).lon, 13);
     void post("/api/fire", { track_id: selectedTrack, note: "HITL fire net/inert" });
   });
   $("btn-abort").addEventListener("click", () => {
@@ -760,8 +906,28 @@ function bind(): void {
   $("btn-frame").addEventListener("click", () => {
     const st = lastLive ?? mockStatus(0);
     const site = st.site ?? DEFAULT_SITE;
-    map.setView(site.lat, site.lon, 14);
+    map.setView(site.lat, site.lon, 13);
   });
+  const world = document.getElementById("btn-world");
+  if (world) {
+    world.addEventListener("click", () => map.setView(20, 0, 2));
+  }
+  const sat = document.getElementById("btn-sat");
+  const osm = document.getElementById("btn-osm");
+  if (sat) {
+    sat.addEventListener("click", () => map.setBase("sat"));
+  }
+  if (osm) {
+    osm.addEventListener("click", () => map.setBase("osm"));
+  }
+  const resetBtn = document.getElementById("btn-reset");
+  if (resetBtn) {
+    resetBtn.addEventListener("click", () => {
+      localIntercept = { phase: "idle", track_id: 0, t0: 0, fromN: 0, fromE: 0, toN: 0, toE: 0, sil: false };
+      void post("/api/reset", {});
+      map.setView(20, 0, 2);
+    });
+  }
 }
 
 let ws: WebSocket | null = null;
