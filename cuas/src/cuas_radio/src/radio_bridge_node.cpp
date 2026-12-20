@@ -1,5 +1,6 @@
 #include "cuas_radio/radio_bridge_node.hpp"
 
+#include "cuas_core/handoff.hpp"
 #include "cuas_onboard/conversions.hpp"
 
 #include <arpa/inet.h>
@@ -165,15 +166,14 @@ void RadioBridgeNode::poll_rx() {
     if (!unpack(p, &u)) {
       return;
     }
-    if (have_track_seq_ && !latest_wins(last_track_seq_, u.seq)) {
+    const double t_recv = now().seconds();
+    cuas::stamp_handoff_rx(&u, t_recv);
+    if (cuas::handoff_drop_reason(u, t_recv, last_track_seq_, have_track_seq_) !=
+        cuas::HandoffDrop::None) {
       return;
     }
     have_track_seq_ = true;
     last_track_seq_ = u.seq;
-    u.t_receive_s = now().seconds();
-    if (u.t_sent_s > 0.0 && u.t_receive_s >= u.t_sent_s) {
-      u.uplink_latency_ns = static_cast<uint64_t>((u.t_receive_s - u.t_sent_s) * 1e9);
-    }
     cuas_msgs::msg::TrackUpdate m;
     m.header.stamp = now();
     m.track_id = u.track_id;

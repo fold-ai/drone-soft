@@ -44,6 +44,7 @@ if(BUILD_TESTING)
   find_package(ament_cmake_pytest QUIET)
   if(ament_cmake_pytest_FOUND)
     ament_add_pytest_test(test_sil_udp_emu test/test_sil_udp_emu.py)
+    ament_add_pytest_test(test_handoff_latency test/test_handoff_latency.py)
   endif()
 endif()
 

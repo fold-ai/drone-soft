@@ -32,6 +32,7 @@ add_library(cuas_core
   src/kalibr_camchain.cpp
   src/mcu_inhibit.cpp
   src/mcu_inhibit_socket.cpp
+  src/handoff.cpp
 )
 target_include_directories(cuas_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -83,6 +84,8 @@ if(BUILD_TESTING)
     CUAS_CAMCHAIN_SIL_YAML="${CMAKE_CURRENT_SOURCE_DIR}/config/camchain-imucam-sil.yaml")
   ament_add_gtest(test_mcu_inhibit test/test_mcu_inhibit.cpp)
   target_link_libraries(test_mcu_inhibit cuas_core)
+  ament_add_gtest(test_handoff test/test_handoff.cpp)
+  target_link_libraries(test_handoff cuas_core)
 endif()
 
 ament_package()

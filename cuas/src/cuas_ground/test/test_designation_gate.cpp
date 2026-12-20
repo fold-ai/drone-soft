@@ -92,9 +92,12 @@ TEST(DesignationGate, UplinkOnlyAfterDesignate) {
   EXPECT_EQ(u->track_id, 42u);
   EXPECT_EQ(u->classification, Classification::Uas);
   EXPECT_TRUE(u->engage_authorized);
-  EXPECT_NEAR(u->t_valid_s, 1.0 - 0.04, 1e-3);  // last plot time, not t_now
+  // Filter predicted to publish epoch; t_valid is that epoch, not a guessed TOA.
+  EXPECT_NEAR(u->t_valid_s, 1.05, 1e-3);
   EXPECT_NEAR(u->t_sent_s, 1.05, 1e-9);
-  EXPECT_LT(u->t_valid_s, u->t_sent_s);
+  EXPECT_EQ(u->t_receive_s, 0.0);
+  EXPECT_EQ(u->uplink_latency_ns, 0u);
+  EXPECT_GT(u->age_since_plot_s, 0.04f);  // plot was t_now-0.04 at ingest
 }
 
 TEST(SyntheticRadar, HonorsE2eCloseInStartPose) {

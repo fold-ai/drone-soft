@@ -1,5 +1,6 @@
 #include "cuas_core/fusion.hpp"
 
+#include "cuas_core/handoff.hpp"
 #include "cuas_core/kinematics.hpp"
 
 #include <Eigen/Cholesky>
@@ -79,12 +80,10 @@ bool FusionFilter::ingest_uplink(TrackUpdate u, double t_receive_s) {
   if (track_id_ == 0 || u.track_id != track_id_) {
     return false;
   }
-  if (have_uplink_ && u.seq < last_seq_) {
+  stamp_handoff_rx(&u, t_receive_s);
+  if (handoff_drop_reason(u, t_receive_s, last_seq_, have_uplink_) != HandoffDrop::None) {
     return false;
   }
-  u.t_receive_s = t_receive_s;
-  const double dt = t_receive_s - u.t_sent_s;
-  u.uplink_latency_ns = dt > 0.0 ? static_cast<uint64_t>(dt * 1e9) : 0;
   last_uplink_ = u;
   last_seq_ = u.seq;
   have_uplink_ = true;

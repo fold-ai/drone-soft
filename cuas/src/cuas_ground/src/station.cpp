@@ -1,6 +1,6 @@
 #include "cuas_ground/station.hpp"
 
-#include "cuas_core/kinematics.hpp"
+#include "cuas_core/handoff.hpp"
 
 #include <algorithm>
 
@@ -194,25 +194,23 @@ std::optional<cuas::TrackUpdate> GroundStation::make_uplink(double t_now) {
   if (!t) {
     return std::nullopt;
   }
-  cuas::TrackUpdate u;
-  u.track_id = designation_->track_id;
-  u.seq = ++uplink_seq_;
-  // t_valid is last filter/plot time. Interceptor predicts to t_now — never "latest as now".
-  u.t_valid_s = t->plot.t_valid_s > 0.0 ? t->plot.t_valid_s : t_now;
-  u.t_sent_s = t_now;
-  u.uplink_latency_ns = 0;
-  u.frame = designation_->frame;
-  u.state = t->plot.state;
-  u.covariance = t->plot.covariance;
-  u.quality = t->plot.quality;
-  u.classification = designation_->classification;
-  u.snr_db = t->plot.snr_db;
-  u.age_since_plot_s = static_cast<float>(std::max(0.0, t_now - u.t_valid_s));
-  u.time_sync_quality = cfg_.time_sync_quality;
-  u.engage_authorized = designation_->engage_authorized && !hitl_.state().abort_latched &&
-                        !hitl_.state().inhibit_people && !hitl_.state().inhibit_latched &&
-                        t->plot.quality != cuas::TrackQuality::Lost;
-  return u;
+  cuas::HandoffSource src;
+  src.track_id = designation_->track_id;
+  src.seq = ++uplink_seq_;
+  src.t_plot_s = t->plot.t_valid_s;
+  src.t_state_s = last_tick_s_ > 0.0 ? last_tick_s_ : t_now;
+  src.state = t->plot.state;
+  src.covariance = t->plot.covariance;
+  src.quality = t->plot.quality;
+  src.classification = designation_->classification;
+  src.snr_db = t->plot.snr_db;
+  src.frame = designation_->frame;
+  src.time_sync_quality = cfg_.time_sync_quality;
+  src.engage_authorized = designation_->engage_authorized && !hitl_.state().abort_latched &&
+                          !hitl_.state().inhibit_people && !hitl_.state().inhibit_latched &&
+                          t->plot.quality != cuas::TrackQuality::Lost;
+  // Time-align to publish epoch. Do not predict to estimated TOA — air does that.
+  return cuas::make_handoff_uplink(src, t_now, t_now);
 }
 
 StationSnapshot GroundStation::snapshot() const {
