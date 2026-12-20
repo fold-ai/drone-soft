@@ -14,6 +14,9 @@ std::string normalize_backend(const std::string& backend) {
   if (backend == "yolox_tensorrt" || backend == "tensorrt") {
     return "tensorrt";
   }
+  if (backend == "yolox_ort" || backend == "onnxruntime" || backend == "ort") {
+    return "ort";
+  }
   if (backend == "yolox_onnx" || backend == "onnx") {
     return "onnx";
   }
@@ -73,6 +76,15 @@ std::unique_ptr<Detector> create_detector(const std::string& backend, const std:
     }
     if (b == "tensorrt" && !model_path.empty()) {
       // Explicit TensorRT request but no engine / no JetPack: do not silently AGPL-fallback.
+      return nullptr;
+    }
+  }
+  if (b == "ort" || b == "auto") {
+    if (auto ort = make_ort_detector(model_path, cfg)) {
+      return ort;
+    }
+    if (b == "ort") {
+      // Explicit onnxruntime SIL but no session (missing ONNX / stub / Ultralytics name).
       return nullptr;
     }
   }

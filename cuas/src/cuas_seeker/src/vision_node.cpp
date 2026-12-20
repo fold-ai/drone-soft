@@ -8,7 +8,7 @@
 namespace cuas_seeker {
 
 VisionNode::VisionNode(const rclcpp::NodeOptions& options) : rclcpp::Node("cuas_seeker", options) {
-  declare_parameter("backend", std::string("opencv_blob"));  // opencv_blob | yolox_onnx | yolox_tensorrt
+  declare_parameter("backend", std::string("opencv_blob"));  // opencv_blob | yolox_ort | yolox_onnx | yolox_tensorrt
   declare_parameter("model_path", std::string(""));
   declare_parameter("width", 640);
   declare_parameter("height", 480);

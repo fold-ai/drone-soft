@@ -259,7 +259,10 @@ def export_onnx(args: argparse.Namespace) -> Path:
 
     if not args.random_init:
         assert args.ckpt is not None
-        ckpt = torch.load(str(args.ckpt), map_location="cpu")
+        try:
+            ckpt = torch.load(str(args.ckpt), map_location="cpu", weights_only=False)
+        except TypeError:
+            ckpt = torch.load(str(args.ckpt), map_location="cpu")
         state = ckpt["model"] if isinstance(ckpt, dict) and "model" in ckpt else ckpt
         model.load_state_dict(state)
 
@@ -268,15 +271,18 @@ def export_onnx(args: argparse.Namespace) -> Path:
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     dummy = torch.zeros(1, 3, args.imgsz, args.imgsz)
-    torch.onnx.export(
-        model,
-        dummy,
-        str(args.out),
-        input_names=[args.input_name],
-        output_names=[args.output_name],
-        opset_version=args.opset,
-        do_constant_folding=True,
-    )
+    export_kwargs = {
+        "input_names": [args.input_name],
+        "output_names": [args.output_name],
+        "opset_version": args.opset,
+        "do_constant_folding": True,
+    }
+    # Torch 2.9+ defaults to the onnxscript/dynamo exporter. Megvii YOLOX is the
+    # classic tracing path (same as YOLOX tools/export_onnx.py).
+    try:
+        torch.onnx.export(model, dummy, str(args.out), dynamo=False, **export_kwargs)
+    except TypeError:
+        torch.onnx.export(model, dummy, str(args.out), **export_kwargs)
 
     if args.simplify:
         import onnx  # type: ignore[import-untyped]
