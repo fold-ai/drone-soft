@@ -17,6 +17,7 @@ find_package(OpenCV REQUIRED COMPONENTS core imgproc dnn videoio)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 find_package(TensorRT QUIET)
+find_package(OnnxRuntime QUIET)
 find_path(CUDA_INCLUDE_DIR cuda_runtime_api.h
   HINTS /usr/local/cuda/include /usr/include /usr/include/cuda)
 find_library(CUDART_LIBRARY cudart
@@ -25,6 +26,7 @@ find_library(CUDART_LIBRARY cudart
 add_library(cuas_vision
   src/blob_detector.cpp
   src/onnx_yolo_detector.cpp
+  src/ort_yolox_detector.cpp
   src/tensorrt_detector.cpp
   src/yolox_decode.cpp
   src/frame_source.cpp
@@ -44,6 +46,15 @@ if(TensorRT_FOUND AND CUDA_INCLUDE_DIR AND CUDART_LIBRARY)
   target_link_libraries(cuas_vision PRIVATE TensorRT::NvInfer ${CUDART_LIBRARY})
 else()
   message(STATUS "cuas_vision: TensorRT not found; YOLOX engine path compiles as a stub")
+endif()
+
+if(OnnxRuntime_FOUND)
+  message(STATUS "cuas_vision: onnxruntime YOLOX SIL path ENABLED")
+  target_compile_definitions(cuas_vision PRIVATE CUAS_HAS_ONNXRUNTIME)
+  target_include_directories(cuas_vision PRIVATE ${ONNXRUNTIME_INCLUDE_DIR})
+  target_link_libraries(cuas_vision PRIVATE OnnxRuntime::OnnxRuntime)
+else()
+  message(STATUS "cuas_vision: onnxruntime not found; SIL ORT path compiles as a stub")
 endif()
 
 install(TARGETS cuas_vision

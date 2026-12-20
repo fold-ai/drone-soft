@@ -12,7 +12,7 @@ Locked architecture: `docs/visual-seeker-stack.md` (Orin NX 16GB seeker, Pi/CM5 
 | --- | --- |
 | `cuas_msgs` | Message / service ICD |
 | `cuas_core` | Mode machine, TPN/APN, IMF+angle EKF, χ² association, handover gates (no ROS) |
-| `cuas_onboard` | Companion node + two-gate payload proxy |
+| `cuas_onboard` | Companion node + two-gate payload proxy **AND** SIL MCU inhibit (Unix socket) |
 | `cuas_ground` | Designate-before-launch, HITL abort/inhibit, 20 Hz `TrackUpdate`, ASTERIX CAT 048/062 or JSON ingest, SIL UAS vs bird vs person |
 | `cuas/ground_ui` | TypeScript HITL shell: seeker PIP, mode, lock quality |
 | `cuas_vision` | Blob SIL detector, YOLOX ONNX + TensorRT FP16 @1280 (NMS in C++), OC-SORT+BYTE |
@@ -41,8 +41,13 @@ Default: mock seeker (GNC). Vision L0: synthetic camera → `/camera/image_raw` 
 ```bash
 ros2 launch cuas_bringup sil.launch.py
 ros2 launch cuas_bringup sil.launch.py use_vision:=true
-ros2 launch cuas_bringup sil.launch.py use_radio_bridge:=true   # DDS on LAN, packed UDP loopback
+ros2 launch cuas_bringup sil.launch.py use_radio_bridge:=true   # DDS on LAN, packed UDP loopback (zero impairment)
+ros2 launch cuas_bringup radio_sil.launch.py                   # packed UDP + delay/jitter/loss SIL (not Silvus); BURST proves COAST_UPLINK
 ros2 launch cuas_bringup sil.launch.py ingest_mode:=sil_radar uas_sigma_m:=2.0 inject_bird:=true
+ros2 launch cuas_bringup sil.launch.py ingest_mode:=sil_radar sil_asterix_cat:=48 inject_bird:=true
+# live mast / vendor stand-in (JSON or CAT 048/062 datagrams) + optional SIL emitter:
+#   sil_asterix_udp --port 45210 --cat 62 --bird
+ros2 launch cuas_bringup ground.launch.py ingest_mode:=udp
 ros2 launch cuas_bringup ground.launch.py                       # HITL station + radio TX (no auto-designate)
 ros2 launch cuas_bringup e2e.launch.py                         # designate → uplink → midcourse → 1–3 m drone lock (not bird) → FOV recapture
 ros2 launch cuas_bringup container.launch.py                   # canister stow → hatch/eject → MIDCOURSE uplink → UAS lock (bird reject) → FOV coast
@@ -62,7 +67,7 @@ ros2 launch cuas_bringup lock_proof.launch.py scenario:=uplink_coast
 
 Operator UI: Foxglove `src/cuas_ground/layouts/{watch,engage}.json` and `src/cuas_bringup/operator/foxglove_layout.json`. HITL chrome: `ground_ui/` (`python3 -m http.server 4173`) or `operator_panel.py`.
 
-MCAP: `src/cuas_bringup/config/mcap_evidence.yaml` (native chunk Zstd). Record `/cuas/*` + compressed images, not raw 4K.
+MCAP: `src/cuas_bringup/config/mcap_evidence.yaml` (native chunk Zstd) for the ICD bus. Container/e2e SIL also run `record_cop_mcap.py`, which writes the COP track table + snapshot as JSON channels (`/cuas/cop/tracks`, `/cuas/cop/snapshot`) with **chunk Zstd + CRC**, then SHA-256-seals the file in a sidecar (`*.mcap.sha256`) — hash is not stored inside the bag (NIST IR 8387). `pip install mcap zstandard`. Disable with `record_mcap:=false`. Output: `mcap_dir:=/tmp/cuas_mcap` `mcap_case:=e2e|container`.
 
 ## Tests
 
@@ -75,14 +80,25 @@ MCAP: `src/cuas_bringup/config/mcap_evidence.yaml` (native chunk Zstd). Record `
 | 10 km stays mid-course | `SilScenarios.TenKmUplinkLatencyStaysMidcourse`, `VisionPipeline.TenKmCueDoesNotLock` |
 | Lost lock COAST_SEEKER → REACQUIRE → ABORT | `ModeMachine.LostLockGoesCoastSeekerThenReacquire` |
 | Person inhibit fail-closed; bird no-fire | `ModeMachine.PersonClassAbortsFailClosed` |
+| SIL MCU inhibit fail-closed (people/ground/abort/stale/disconnect) | `cuas_core` `McuInhibit`, `PayloadAnd`, `McuSocket` |
+| payload_proxy AND MCU ENABLE (no EM internals) | `cuas_onboard` `PayloadProxyMcuTest` |
 | Fusion keeps uplink range; IMF vs naive R=P | `Fusion.SeekerAnglesKeepUplinkRange`, `Fusion.ImfNotNaiveRP` |
 | Terminal accel-only | `Guidance.TerminalAccelOnlyUsesFusedRange` |
 | FOV recapture (strapdown yaw/pitch, target walks off-frame) | `FovRecapture` |
 | Packed UDP TrackUpdate | `cuas_radio` `PackedTrack` |
+| Packed UDP delay/jitter/loss SIL (not loopback) | `cuas_radio` `test_sil_udp_emu`, `cuas_bringup` `test_radio_sil` / `radio_sil.launch.py` |
 | ASTERIX CAT 048/062 / JSON plots → TrackUpdate | `cuas_ground` `RadarIngest` |
+| Public CAT 048/062 sample decode + generated SIL datagrams | `cuas_ground` `Asterix` |
+| UDP SIL (noisy CAT 048/062 loopback, bird no-fire) | `cuas_ground` `SilUdp` |
+| Late plot OOSM buffer (400 ms) vs 500 ms stale-drop | `cuas_ground` `Tracker.Oosm*` |
 | SIL 1–3 m UAS vs bird tracks | `cuas_ground` `SilRadar` |
 | Ground→air e2e (1–3 m drone, not bird, FOV recapture) | `cuas_vision` `E2eSil`, `cuas_bringup` `test_e2e.py` / `e2e.launch.py` |
 | Container/canister launch (stow → hatch → eject → uplink) | `cuas_core` `Canister`, `cuas_bringup` `test_container.py` / `container.launch.py` |
+| COP MCAP record + SHA-256 sidecar seal | `cuas_bringup` `test_cop_mcap.py`; e2e/container post-shutdown |
+| Virtual mock seeker lock / far / disabled | `cuas_seeker` `MockSeekerVirtual` |
+| Virtual camera + blob vision lock (not bird-only) | `cuas_seeker` `VirtualCamera` |
+| Virtual PX4 sink (start pose, vel, accel-only, canister hold/eject) | `cuas_px4_adapter` `OffboardSinkVirtual` |
+| Virtual canister node (ready / airborne / abort / inhibit) | `cuas_px4_adapter` `CanisterNodeVirtual` |
 | PX4 uXRCE-DDS OffboardSetpoint map (terminal NaN p/v) | `cuas_px4_adapter` `OffboardMap` |
 | Virtual PX4 SITL loop (`/fmu/in` ↔ OwnshipState) | `cuas_bringup` `test_uxrce_loop.py`, `test_gz_l1.py` |
 | Designate-before-launch; bird/person filter | `cuas_ground` `DesignationGate` |
@@ -92,9 +108,10 @@ MCAP: `src/cuas_bringup/config/mcap_evidence.yaml` (native chunk Zstd). Record `
 | **Lock proof: bird-sized / bird-class reject** | `LockProofBird`, `LockProofVision.BirdSizedAndBirdClassDoNotLock` |
 | **Lock proof: turn hold ≥ 2 s** | `LockProofHold.TargetTurnLockHoldsTwoSeconds` |
 | **Lock proof: FOV exit, yaw to LOS, reacquire** | `LockProofFov.YawTowardPredictedLosThenReacquire` |
-| **Lock proof: uplink coast then recover** | `LockProofUplink.DropoutCoastThenRecover` |
+| **Lock proof: uplink coast then recover** | `LockProofUplink.DropoutCoastThenRecover`, `test_lock_proof_coast.py` (ground mute), `test_radio_sil.py` (packed-UDP blackout) |
 | YOLOX decode / NMS / letterbox (no Ultralytics) | `cuas_vision` `YoloxDecode` |
 | YOLOX-S Apache ONNX export (no Ultralytics, no `yolov8n.pt`) | `tools/host_test/test_export_yolox_onnx.py` |
+| YOLOX onnxruntime SIL (x86, TensorRT stub) | `tools/host_test/test_sil_yolox_ort.py` |
 | TensorRT factory fail-closed | `cuas_vision` `TensorRtFactory` |
 
 ## Mode machine
@@ -110,7 +127,9 @@ MCAP: `src/cuas_bringup/config/mcap_evidence.yaml` (native chunk Zstd). Record `
 
 - Companion LAN and ground LAN: **ROS 2 Jazzy + Cyclone DDS**.
 - 10 km hop: **packed UDP** (`cuas_radio` `PackedTrackUpdate`), one datagram per `TrackUpdate`. **No DDS discovery over RF.**
+- SIL hop is `sil_udp_emu.py` (delay 30 ms, jitter 8 ms, 1% loss, reorder) between radio TX and RX. Loopback remains zero-impairment. **Not live Silvus.**
 - Predict every packet from `t_valid`. Never treat latest packet as now.
+- Radio drop longer than `uplink_stale_s` (0.25 s) → **COAST_UPLINK**; restore before `t_coast_s` (2.0 s) → MIDCOURSE. Prove with `BURST` on the emu control port, not by muting ground radar.
 
 ## PX4
 
@@ -141,7 +160,7 @@ Strapdown **90–120°** camera: if the designated UAS leaves FOV, recapture bod
 | **Jetson Orin NX 16GB** | Seeker: YOLOX TensorRT FP16 @1280, NMS in our C++, fusion/GNC may co-reside |
 | **Raspberry Pi / CM5** | Comms + GNC only. CPU YOLO is not a terminal loop. No Hailo as the program seeker |
 
-Detector: **YOLOX** (Apache-2.0) or original RT-DETR. **Not** Ultralytics (AGPL). **Not** Isaac ROS. SIL fallback: OpenCV blob on `/camera/image_raw`.
+Detector: **YOLOX** (Apache-2.0) or original RT-DETR. **Not** Ultralytics (AGPL). **Not** Isaac ROS. x86 SIL: CPU **onnxruntime** on the exported ONNX (`yolox_ort`) when TensorRT is a stub. Last-resort SIL: OpenCV blob on `/camera/image_raw`.
 
 ## Operator panel (HITL)
 
@@ -149,8 +168,8 @@ HTML + Foxglove layout in `src/cuas_bringup/operator/`. Designate (`/cuas/ground
 
 ## Real vs stub
 
-**Real in this branch:** ICD, arm gate, dual-condition mode machine with COAST_SEEKER/REACQUIRE, IMF uplink + sequential angle EKF, TPN/APN, χ² 3-of-5, OC-SORT+BYTE, blob SIL detector, YOLOX Megvii letterbox + decode + **CPU NMS**, TensorRT FP16 load/infer path (when JetPack is present), packed UDP radio (latest-wins, abort/downlink datagrams), uXRCE-DDS PX4 adapter (terminal accel-only NaN p/v) + virtual SITL mock, two-gate payload AND, synthetic `/camera/image_raw` L0, Gazebo L1 launch (`gz_x500_mono_cam` mule; real SITL when `PX4_AUTOPILOT_DIR` is set), **ground station** (designate-before-launch, 20 Hz synthetic radar, ASTERIX CAT-048/062 ingest, HITL designate/arm/abort/inhibit, drone/bird/person filter, Foxglove + `ground_ui` + operator panel).
+**Real in this branch:** ICD, arm gate, dual-condition mode machine with COAST_SEEKER/REACQUIRE, IMF uplink + sequential angle EKF, TPN/APN, χ² 3-of-5, OC-SORT+BYTE, blob SIL detector, YOLOX Megvii letterbox + decode + **CPU NMS**, TensorRT FP16 load/infer path (when JetPack is present), packed UDP radio (latest-wins, abort/downlink datagrams) plus `sil_udp_emu.py` delay/jitter/loss/reorder SIL (not loopback), uXRCE-DDS PX4 adapter (terminal accel-only NaN p/v) + virtual SITL mock, two-gate payload AND **series-ANDed with an independent SIL MCU inhibit process** (Unix-socket virtual UART; people/ground/abort; fail-closed), synthetic `/camera/image_raw` L0, Gazebo L1 launch (`gz_x500_mono_cam` mule; real SITL when `PX4_AUTOPILOT_DIR` is set), **ground station** (designate-before-launch, 20 Hz synthetic or **UDP SIL CAT 048/062**, ASTERIX CAT-048/062 ingest, IMM-EKF + 400 ms OOSM, HITL designate/arm/abort/inhibit, drone/bird/person filter, Foxglove + `ground_ui` + operator panel).
 
-**Stub / later:** Trained YOLOX-S **P2** weights (stock YOLOX-S P3/P4/P5 export is in-tree), Kalibr-measured `T_cam_imu`, live Gazebo Harmonic world without `PX4_AUTOPILOT_DIR`, v4l2loopback L2, ground IMM-EKF on live ASTERIX plots (ingest stub is in `cuas_ground`; filter is not), live Silvus, independent inhibit MCU, any EM payload internals (never in-tree).
+**Stub / later:** Trained YOLOX-S **P2** weights (stock YOLOX-S P3/P4/P5 export is in-tree), **Kalibr-measured** `T_cam_imu` (SIL loads a Kalibr-shaped placeholder; this host has no camera so `kalibr_calibrate_imu_camera` cannot run — see `docs/kalibr-sil-placeholder.md`), live Gazebo Harmonic world without `PX4_AUTOPILOT_DIR`, v4l2loopback L2, live mast radar (codec is a UAP subset, not full EUROCONTROL), **live Silvus** (SIL hop is `sil_udp_emu.py`, not the radio), **hardware** inhibit MCU (SIL is the socket process), any EM payload internals (never in-tree).
 
-YOLOX-S Apache ONNX export: `tools/export_yolox_onnx.py` (no Ultralytics, no `yolov8n.pt`). Orin NX engine: `docs/tensorrt-yolox.md` and `tools/build_tensorrt_engine.py --from-export`.
+YOLOX-S Apache ONNX export: `tools/export_yolox_onnx.py` (no Ultralytics, no `yolov8n.pt`). x86 SIL infer: `tools/sil_yolox_ort.py`. Orin NX engine: `docs/tensorrt-yolox.md` and `tools/build_tensorrt_engine.py --from-export`.

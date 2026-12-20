@@ -8,6 +8,7 @@
   <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>python3-mcap</exec_depend>
   <exec_depend>cuas_msgs</exec_depend>
   <exec_depend>cuas_core</exec_depend>
   <exec_depend>cuas_onboard</exec_depend>
@@ -25,6 +26,7 @@
   <test_depend>ament_cmake_pytest</test_depend>
   <test_depend>launch_testing</test_depend>
   <test_depend>python3-pytest</test_depend>
+  <test_depend>python3-mcap</test_depend>
   <test_depend>rclpy</test_depend>
   <test_depend>cuas_msgs</test_depend>
   <test_depend>px4_msgs</test_depend>

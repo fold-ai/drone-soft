@@ -2,6 +2,7 @@
 #include "cuas_ground/imm_ekf.hpp"
 #include "cuas_ground/json_plots.hpp"
 #include "cuas_ground/radar_ingest.hpp"
+#include "cuas_ground/sil_asterix.hpp"
 #include "cuas_ground/sil_radar.hpp"
 #include "cuas_ground/station.hpp"
 #include "cuas_ground/tracker.hpp"
@@ -199,6 +200,126 @@ TEST(Tracker, SilRadarUasVsBirdVsPerson) {
   EXPECT_EQ(tr.find(42)->classification, Classification::Uas);
   EXPECT_EQ(tr.find(99)->classification, Classification::Bird);
   EXPECT_EQ(tr.find(77)->classification, Classification::Person);
+}
+
+TEST(Tracker, OosmLatePlotWithinBufferIsApplied) {
+  TrackerConfig cfg;
+  cfg.confirm_hits = 1;
+  cfg.enable_oosm = true;
+  cfg.oosm_horizon_s = 0.40;
+  cfg.stale_horizon_s = 0.50;
+  GroundTracker tr(cfg);
+  RadarPlot p;
+  p.track_id = 42;
+  p.t_valid_s = 1.20;
+  p.p_ned = {80.0, 0.0, -18.0};
+  p.cartesian_valid = true;
+  p.classification = Classification::Uas;
+  p.plot_seq = 2;
+  tr.ingest_radar(p, 1.24);
+  ASSERT_EQ(tr.find(42)->plot_seq, 2u);
+
+  RadarPlot late = p;
+  late.t_valid_s = 0.90;
+  late.p_ned = {83.6, 0.2, -18.0};
+  late.plot_seq = 1;
+  tr.ingest_radar(late, 1.26);  // receive lag 0.36 < 0.50; filter lag 0.30 < 0.40
+  EXPECT_EQ(tr.find(42)->plot_seq, 1u);
+
+  RadarPlot too_old = p;
+  too_old.t_valid_s = 0.70;
+  too_old.plot_seq = 9;
+  tr.ingest_radar(too_old, 1.28);  // receive lag 0.58 > 0.50 stale
+  EXPECT_EQ(tr.find(42)->plot_seq, 1u);
+}
+
+TEST(Tracker, OosmDisabledDropsOutOfSequence) {
+  TrackerConfig cfg;
+  cfg.confirm_hits = 1;
+  cfg.enable_oosm = false;
+  GroundTracker tr(cfg);
+  RadarPlot p;
+  p.track_id = 5;
+  p.t_valid_s = 2.0;
+  p.p_ned = {10.0, 0.0, -4.0};
+  p.cartesian_valid = true;
+  p.plot_seq = 4;
+  tr.ingest_radar(p, 2.04);
+  RadarPlot late = p;
+  late.t_valid_s = 1.80;
+  late.plot_seq = 3;
+  tr.ingest_radar(late, 2.10);
+  EXPECT_EQ(tr.find(5)->plot_seq, 4u);
+}
+
+TEST(SilUdp, Cat062LoopbackUasAndBird) {
+  SilUdpRadarSource::Config cfg;
+  cfg.bind_port = 0;
+  cfg.wire = SilWire::Cat062;
+  cfg.inject_bird = true;
+  cfg.inject_person = true;
+  cfg.uas_sigma_m = 2.0;
+  cfg.seed = 7;
+  SilUdpRadarSource src(cfg);
+  ASSERT_TRUE(src.ok());
+  ASSERT_GT(src.bound_port(), 0);
+
+  auto plots = src.poll(10.0);
+  ASSERT_GE(plots.size(), 2u);
+  bool saw_uas = false;
+  bool saw_bird = false;
+  for (const auto& p : plots) {
+    if (p.track_id == SyntheticRadar::kDroneId) {
+      saw_uas = true;
+      EXPECT_EQ(p.class_hint, Classification::Uas);
+    }
+    if (p.track_id == SyntheticRadar::kBirdId) {
+      saw_bird = true;
+      EXPECT_EQ(p.class_hint, Classification::Bird);
+    }
+  }
+  EXPECT_TRUE(saw_uas);
+  EXPECT_TRUE(saw_bird);
+
+  GroundTracker tr;
+  tr.ingest_station_batch(plots, 10.04);
+  ASSERT_NE(tr.find(42), nullptr);
+  ASSERT_NE(tr.find(7), nullptr);
+  EXPECT_EQ(tr.find(42)->classification, Classification::Uas);
+  EXPECT_EQ(tr.find(7)->classification, Classification::Bird);
+  RadarPlot bird;
+  bird.track_id = 7;
+  bird.t_valid_s = tr.find(7)->t_valid_s;
+  bird.p_ned = tr.find(7)->state.p;
+  bird.cartesian_valid = true;
+  bird.classification = Classification::Bird;
+  const auto bu = plot_to_track(bird, bird.t_valid_s + 0.04);
+  ASSERT_TRUE(bu.has_value());
+  EXPECT_FALSE(bu->engage_authorized);
+}
+
+TEST(SilUdp, JsonWirePreservesPersonClass) {
+  SilUdpRadarSource::Config cfg;
+  cfg.bind_port = 0;
+  cfg.wire = SilWire::Json;
+  cfg.inject_bird = false;
+  cfg.inject_person = true;
+  SilUdpRadarSource src(cfg);
+  ASSERT_TRUE(src.ok());
+  auto plots = src.poll(3.0);
+  bool saw_person = false;
+  bool saw_bird = false;
+  for (const auto& p : plots) {
+    if (p.track_id == SyntheticRadar::kPersonId) {
+      saw_person = true;
+      EXPECT_EQ(p.class_hint, Classification::Person);
+    }
+    if (p.track_id == SyntheticRadar::kBirdId) {
+      saw_bird = true;
+    }
+  }
+  EXPECT_TRUE(saw_person);
+  EXPECT_FALSE(saw_bird);
 }
 
 TEST(Station, TrackerFeedsCopTracks) {

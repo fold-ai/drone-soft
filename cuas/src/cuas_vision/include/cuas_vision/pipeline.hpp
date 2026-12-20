@@ -27,8 +27,9 @@ class VisionPipeline {
   VisionPipeline(std::unique_ptr<Detector> det, PipelineConfig cfg);
 
   /// Cue range must be fused uplink range. Do not invent monocular fire range.
+  /// allow_lock is fail-closed: false while canister is still in the tube.
   cuas::SeekerMeasurement process(const cv::Mat& bgr, double t_s, const cuas::PredLos& cue,
-                                  bool run_detector = true);
+                                  bool run_detector = true, bool allow_lock = true);
 
   std::string backend() const { return det_ ? det_->backend() : "none"; }
   void reset();

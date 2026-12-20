@@ -10,6 +10,7 @@ import math
 from pathlib import Path
 
 YAML = Path(__file__).resolve().parents[1] / "config" / "handover.yaml"
+RADIO_SIL = Path(__file__).resolve().parents[1] / "config" / "radio_sil.yaml"
 
 # MVP strapdown GS RGB (handover.yaml)
 FOV_AZ_RAD = 1.745
@@ -38,6 +39,9 @@ def test_handover_yaml_gates():
     assert "seeker_confirm_m: 3" in text
     assert "seeker_confirm_n: 5" in text
     assert "t_coast_uplink_abort_s: 2.0" in text
+    radio = RADIO_SIL.read_text(encoding="utf-8")
+    assert "delay_ms: 30.0" in radio
+    assert "Not live Silvus" in radio
 
 
 def test_one_meter_and_two_to_three_meter_accepted():

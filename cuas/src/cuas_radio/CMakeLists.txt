@@ -34,12 +34,17 @@ install(TARGETS cuas_radio_lib radio_bridge_node
   RUNTIME DESTINATION lib/${PROJECT_NAME}
 )
 install(DIRECTORY include/ DESTINATION include)
+install(PROGRAMS scripts/sil_udp_emu.py DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_packed_track test/test_packed_track.cpp)
   target_link_libraries(test_packed_track cuas_core::cuas_core)
   target_include_directories(test_packed_track PRIVATE include)
+  find_package(ament_cmake_pytest QUIET)
+  if(ament_cmake_pytest_FOUND)
+    ament_add_pytest_test(test_sil_udp_emu test/test_sil_udp_emu.py)
+  endif()
 endif()
 
 ament_package()
