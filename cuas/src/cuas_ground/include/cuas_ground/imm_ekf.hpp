@@ -40,9 +40,9 @@ class ImmEkf {
  private:
   void mix();
   void combine();
-  void predict_cv(double dt);
-  void predict_ca(double dt);
-  void predict_ct(double dt);
+  void predict_cv(double dt, bool add_q = true);
+  void predict_ca(double dt, bool add_q = true);
+  void predict_ct(double dt, bool add_q = true);
   double update_one_p(int model, const cuas::Vec3& z, double sigma_m);
   double update_one_pv(int model, const cuas::Vec3& z_p, const cuas::Vec3& z_v, double sigma_p,
                        double sigma_v);

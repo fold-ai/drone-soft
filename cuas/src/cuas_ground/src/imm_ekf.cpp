@@ -1,6 +1,7 @@
 #include "cuas_ground/imm_ekf.hpp"
 
 #include "cuas_core/kinematics.hpp"
+#include "cuas_ground/radar_plot.hpp"
 
 #include <Eigen/Cholesky>
 #include <algorithm>
@@ -86,6 +87,15 @@ bool inv3(const Mat3& A, Mat3* Ainv) {
   }
   *Ainv = ldlt.solve(Mat3::Identity());
   return Ainv->allFinite();
+}
+
+template <int N>
+void joseph_p(Eigen::Matrix<double, N, N>* P, const Eigen::Matrix<double, N, 3>& K,
+              const Eigen::Matrix<double, 3, N>& H, const Mat3& R) {
+  using MatN = Eigen::Matrix<double, N, N>;
+  const MatN A = MatN::Identity() - K * H;
+  MatN Pn = A * (*P) * A.transpose() + K * R * K.transpose();
+  *P = 0.5 * (Pn + Pn.transpose());
 }
 
 double gauss_like(double nis, int dof) {
@@ -226,23 +236,29 @@ void ImmEkf::mix() {
   P_ct_(4, 4) = Pw;
 }
 
-void ImmEkf::predict_cv(double dt) {
+void ImmEkf::predict_cv(double dt, bool add_q) {
   const cuas::Mat6 F = F_cv(dt);
   x_cv_ = F * x_cv_;
-  cuas::Mat6 Q;
-  Q_cv(&Q, dt, 1.2);
-  P_cv_ = F * P_cv_ * F.transpose() + Q;
+  P_cv_ = F * P_cv_ * F.transpose();
+  if (add_q) {
+    cuas::Mat6 Q;
+    Q_cv(&Q, std::abs(dt), 1.2);
+    P_cv_ += Q;
+  }
 }
 
-void ImmEkf::predict_ca(double dt) {
+void ImmEkf::predict_ca(double dt, bool add_q) {
   const Mat9 F = F_ca(dt);
   x_ca_ = F * x_ca_;
-  Mat9 Q;
-  Q_ca(&Q, dt, 8.0);
-  P_ca_ = F * P_ca_ * F.transpose() + Q;
+  P_ca_ = F * P_ca_ * F.transpose();
+  if (add_q) {
+    Mat9 Q;
+    Q_ca(&Q, std::abs(dt), 8.0);
+    P_ca_ += Q;
+  }
 }
 
-void ImmEkf::predict_ct(double dt) {
+void ImmEkf::predict_ct(double dt, bool add_q) {
   const double x = x_ct_(0);
   const double y = x_ct_(1);
   const double vx = x_ct_(2);
@@ -285,12 +301,15 @@ void ImmEkf::predict_ct(double dt) {
     F(3, 4) = ds_dw * vx + dc_dw * vy;
   }
   x_ct_ = xn;
-  Mat7 Q = Mat7::Zero();
-  cuas::Mat6 q6 = cuas::Mat6::Zero();
-  cuas::inflate_process_noise(q6, dt, 1.5);
-  Pct_from_pv(q6, &Q);
-  Q(4, 4) = 0.15 * 0.15 * dt;
-  P_ct_ = F * P_ct_ * F.transpose() + Q;
+  P_ct_ = F * P_ct_ * F.transpose();
+  if (add_q) {
+    Mat7 Q = Mat7::Zero();
+    cuas::Mat6 q6 = cuas::Mat6::Zero();
+    cuas::inflate_process_noise(q6, std::abs(dt), 1.5);
+    Pct_from_pv(q6, &Q);
+    Q(4, 4) = 0.15 * 0.15 * std::abs(dt);
+    P_ct_ += Q;
+  }
 }
 
 void ImmEkf::predict(double t_now_s) {
@@ -298,7 +317,20 @@ void ImmEkf::predict(double t_now_s) {
     return;
   }
   const double dt = t_now_s - t_;
-  if (dt <= 1e-6) {
+  if (std::abs(dt) <= 1e-6) {
+    t_ = t_now_s;
+    combine();
+    return;
+  }
+  if (dt < 0.0) {
+    // 1-step OOSM retrodiction: rewind without injecting process noise.
+    if (dt < -kOosmHorizonS) {
+      combine();
+      return;
+    }
+    predict_cv(dt, false);
+    predict_ca(dt, false);
+    predict_ct(dt, false);
     t_ = t_now_s;
     combine();
     return;
@@ -334,7 +366,7 @@ double ImmEkf::update_one_p(int model, const cuas::Vec3& z, double sigma_m) {
     const double nis = y.dot(Sinv * y);
     const Eigen::Matrix<double, 6, 3> K = P_cv_ * Hh.transpose() * Sinv;
     x_cv_ += K * y;
-    P_cv_ = (cuas::Mat6::Identity() - K * Hh) * P_cv_;
+    joseph_p(&P_cv_, K, Hh, R);
     return nis;
   }
   if (model == 1) {
@@ -350,7 +382,7 @@ double ImmEkf::update_one_p(int model, const cuas::Vec3& z, double sigma_m) {
     const double nis = y.dot(Sinv * y);
     const Eigen::Matrix<double, 9, 3> K = P_ca_ * Hh.transpose() * Sinv;
     x_ca_ += K * y;
-    P_ca_ = (Mat9::Identity() - K * Hh) * P_ca_;
+    joseph_p(&P_ca_, K, Hh, R);
     return nis;
   }
   Eigen::Matrix<double, 3, 7> Hh = Eigen::Matrix<double, 3, 7>::Zero();
@@ -367,7 +399,7 @@ double ImmEkf::update_one_p(int model, const cuas::Vec3& z, double sigma_m) {
   const double nis = y.dot(Sinv * y);
   const Eigen::Matrix<double, 7, 3> K = P_ct_ * Hh.transpose() * Sinv;
   x_ct_ += K * y;
-  P_ct_ = (Mat7::Identity() - K * Hh) * P_ct_;
+  joseph_p(&P_ct_, K, Hh, R);
   return nis;
 }
 
@@ -388,7 +420,7 @@ double ImmEkf::update_one_pv(int model, const cuas::Vec3& z_p, const cuas::Vec3&
     const cuas::Vec3 y = z_v - x_cv_.tail<3>();
     const Eigen::Matrix<double, 6, 3> K = P_cv_ * Hh.transpose() * Sinv;
     x_cv_ += K * y;
-    P_cv_ = (cuas::Mat6::Identity() - K * Hh) * P_cv_;
+    joseph_p(&P_cv_, K, Hh, R);
     return nis_p + y.dot(Sinv * y);
   }
   if (model == 1) {
@@ -402,7 +434,7 @@ double ImmEkf::update_one_pv(int model, const cuas::Vec3& z_p, const cuas::Vec3&
     const cuas::Vec3 y = z_v - x_ca_.segment<3>(3);
     const Eigen::Matrix<double, 9, 3> K = P_ca_ * Hh.transpose() * Sinv;
     x_ca_ += K * y;
-    P_ca_ = (Mat9::Identity() - K * Hh) * P_ca_;
+    joseph_p(&P_ca_, K, Hh, R);
     return nis_p + y.dot(Sinv * y);
   }
   Eigen::Matrix<double, 3, 7> Hh = Eigen::Matrix<double, 3, 7>::Zero();
@@ -418,7 +450,7 @@ double ImmEkf::update_one_pv(int model, const cuas::Vec3& z_p, const cuas::Vec3&
   const cuas::Vec3 y = z_v - x_v;
   const Eigen::Matrix<double, 7, 3> K = P_ct_ * Hh.transpose() * Sinv;
   x_ct_ += K * y;
-  P_ct_ = (Mat7::Identity() - K * Hh) * P_ct_;
+  joseph_p(&P_ct_, K, Hh, R);
   return nis_p + y.dot(Sinv * y);
 }
 

@@ -115,6 +115,9 @@ uint64_t GroundTracker::associate(const RadarPlot& plot, double t_now) const {
   uint64_t best = 0;
   double best_d = cfg_.gate_chi2;
   for (const auto& kv : slots_) {
+    if (in_batch_ && kv.second.updated_this_scan) {
+      continue;  // greedy unique: one plot per track per scan
+    }
     const auto& tr = kv.second.tr;
     const double dt = std::max(0.0, t_now - tr.t_valid_s);
     const cuas::KinematicState pred = cuas::cv_predict(tr.state, dt);
@@ -132,11 +135,26 @@ uint64_t GroundTracker::associate(const RadarPlot& plot, double t_now) const {
 }
 
 void GroundTracker::apply_update(Slot* s, const RadarPlot& plot, double t_receive_s) {
+  const auto pred = s->imm.output();
+  if (pred.valid && plot.cartesian_valid) {
+    const cuas::Vec3 d = plot.p_ned - pred.state.p;
+    const double p00 = std::max(1.0, pred.P(0, 0));
+    const double p11 = std::max(1.0, pred.P(1, 1));
+    const double p22 = std::max(1.0, pred.P(2, 2));
+    const double chi = d.x() * d.x() / p00 + d.y() * d.y() / p11 + d.z() * d.z() / p22;
+    if (chi > cfg_.gate_chi2 * 6.0) {
+      return;  // clutter: do not yank the IMM with an ungated plot
+    }
+  }
   const double sigma = plot.sigma_m > 0.0 ? plot.sigma_m : cfg_.default_sigma_m;
+  bool ok = false;
   if (plot.velocity_valid) {
-    s->imm.update_pv(plot.p_ned, plot.v_ned, sigma, std::max(0.5, sigma), plot.t_valid_s);
+    ok = s->imm.update_pv(plot.p_ned, plot.v_ned, sigma, std::max(0.5, sigma), plot.t_valid_s);
   } else {
-    s->imm.update_p(plot.p_ned, sigma, plot.t_valid_s);
+    ok = s->imm.update_p(plot.p_ned, sigma, plot.t_valid_s);
+  }
+  if (!ok) {
+    return;
   }
   const auto o = s->imm.output();
   s->tr.state = o.state;
@@ -183,8 +201,11 @@ void GroundTracker::birth(const RadarPlot& plot, double t_receive_s) {
 
 void GroundTracker::ingest_radar(const RadarPlot& plot_in, double t_receive_s) {
   RadarPlot plot = plot_in;
-  if (!resolve_position(&plot)) {
+  if (!resolve_position(&plot) || !cuas::is_finite(plot.p_ned)) {
     return;
+  }
+  if (plot.velocity_valid && !cuas::is_finite(plot.v_ned)) {
+    plot.velocity_valid = false;
   }
   plot.t_receive_s = t_receive_s;
   const double age = t_receive_s - plot.t_valid_s;
@@ -193,13 +214,24 @@ void GroundTracker::ingest_radar(const RadarPlot& plot_in, double t_receive_s) {
   }
   auto apply_or_oosm = [&](Slot* s) {
     const double lag = s->tr.t_valid_s - plot.t_valid_s;
+    const double t_keep = s->tr.t_valid_s;
     if (lag > 1e-6) {
       if (!cfg_.enable_oosm || lag > cfg_.oosm_horizon_s) {
         return;
       }
-      // 1-step lag: IMM predict() treats dt<=0 as "apply at current state".
     }
     apply_update(s, plot, t_receive_s);
+    if (lag > 1e-6 && s->imm.initialized()) {
+      // Retrodict-update-predict: stay at the newest epoch, do not yank "now".
+      s->imm.predict(t_keep);
+      const auto o = s->imm.output();
+      if (o.valid) {
+        s->tr.state = o.state;
+        s->tr.covariance = o.P;
+        s->tr.imm_mu = o.mu;
+        s->tr.t_valid_s = t_keep;
+      }
+    }
   };
   if (plot.track_id != 0) {
     auto it = slots_.find(plot.track_id);
@@ -226,9 +258,11 @@ void GroundTracker::ingest_station_batch(const std::vector<StationPlot>& plots, 
   for (auto& kv : slots_) {
     kv.second.updated_this_scan = false;
   }
+  in_batch_ = true;
   for (const auto& p : plots) {
     ingest_station(p, t_now);
   }
+  in_batch_ = false;
   tick(t_now);
 }
 

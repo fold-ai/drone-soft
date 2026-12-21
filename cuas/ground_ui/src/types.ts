@@ -75,6 +75,7 @@ export interface StationStatus {
   legal_banner: string;
   fire_ok?: boolean;
   fire_blocked?: boolean;
+  fire_reason?: string;
   effector_arm?: boolean;
   tracks: Track[];
   assets?: Asset[];

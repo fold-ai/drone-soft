@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <gtest/gtest.h>
 #include <string>
 #include <vector>
@@ -112,6 +113,15 @@ TEST(PlotToTrack, BirdNotEngageAuthorized) {
   ASSERT_TRUE(u.has_value());
   EXPECT_EQ(u->classification, cuas::Classification::Bird);
   EXPECT_FALSE(u->engage_authorized);
+}
+
+TEST(PlotToTrack, RejectsNonFinitePosition) {
+  RadarPlot p;
+  p.track_id = 42;
+  p.t_valid_s = 1.0;
+  p.p_ned = {std::numeric_limits<double>::quiet_NaN(), 0.0, -1.0};
+  p.cartesian_valid = true;
+  EXPECT_FALSE(cuas_ground::plot_to_track(p, 1.02).has_value());
 }
 
 TEST(PlotToTrack, RejectsZeroTrackId) {
