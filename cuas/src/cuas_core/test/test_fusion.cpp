@@ -2,6 +2,7 @@
 #include "cuas_core/kinematics.hpp"
 
 #include <gtest/gtest.h>
+#include <limits>
 
 using namespace cuas;
 
@@ -344,6 +345,41 @@ TEST(Fusion, CovarianceIntersectionFallback) {
   EXPECT_GE(Pc(0, 0), 1.0);
   const Mat6 naive = FusionFilter::naive_independent_fuse(Pa, Pb);
   EXPECT_GT(Pc(0, 0) + 1e-9, naive(0, 0));  // CI is conservative vs assuming independence
+}
+
+TEST(Fusion, FailClosedOnNonfiniteSeekerAngles) {
+  FusionFilter f;
+  Designation d;
+  d.track_id = 1;
+  d.designated_at_s = 1.0;
+  d.last_state.p = {80, 0, -20};
+  d.covariance = 4.0 * Mat6::Identity();
+  f.set_designation(d);
+  KinematicState st;
+  st.p = {80, 0, -20};
+  st.v = {-10, 0, 0};
+  ASSERT_TRUE(f.ingest_uplink(mk_uplink(1, 1.0, st), 1.02));
+  Ownship own;
+  own.valid = true;
+  own.state.p = {0, 0, -20};
+  ASSERT_TRUE(f.update(1.02, own).quality_ok);
+
+  SeekerMeasurement nan_s;
+  nan_s.t_s = 1.03;
+  nan_s.locked = true;
+  nan_s.associated = true;
+  nan_s.associated_track_id = 1;
+  nan_s.az_rad = std::numeric_limits<double>::quiet_NaN();
+  nan_s.el_rad = 0.0;
+  nan_s.quality = 0.9;
+  for (int i = 0; i < 3; ++i) {
+    nan_s.t_s = 1.03 + 0.02 * i;
+    f.ingest_seeker(nan_s);
+    f.update(nan_s.t_s, own, Mode::Terminal);
+  }
+  const auto out = f.update(1.10, own, Mode::Terminal);
+  EXPECT_TRUE(out.seeker_gated);
+  EXPECT_FALSE(out.quality_ok);
 }
 
 TEST(Fusion, TerminalInflatesUplinkKeepsSeeker) {

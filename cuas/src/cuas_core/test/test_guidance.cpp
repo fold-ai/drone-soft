@@ -122,6 +122,51 @@ TEST(Kinematics, InterceptOutsideFenceFailClosed) {
   EXPECT_STREQ(lead.reason, "outside geofence");
 }
 
+TEST(Guidance, TerminalKeepsSeekerLosWhenLeadInfeasible) {
+  Ownship own;
+  own.valid = true;
+  own.state.p = {0, 0, -20};
+  own.state.v = {kInterceptorCruiseMps, 0, 0};
+  FusionOutput tgt;
+  tgt.valid = true;
+  tgt.state.p = {12.0, 4.0, -20.0};
+  tgt.state.v = {kmh_to_mps(900.0), 0, 0};  // above envelope — midcourse would fail-close
+  tgt.state.a = {0.0, 6.0, 0.0};
+  tgt.state.accel_valid = true;
+  tgt.range_m = 12.0;
+  SeekerMeasurement s;
+  s.locked = true;
+  s.associated = true;
+  s.az_rad = 0.32;
+  s.el_rad = 0.0;
+  s.los_rate_az = 0.05;
+  GuidanceConfig cfg;
+  const auto mid = compute_guidance(own, tgt, cfg, Mode::Midcourse, nullptr);
+  EXPECT_FALSE(mid.valid);
+  EXPECT_FALSE(mid.kinematic_feasible);
+  const auto term = compute_guidance(own, tgt, cfg, Mode::Terminal, &s);
+  ASSERT_TRUE(term.valid);
+  EXPECT_FALSE(term.kinematic_feasible);
+  EXPECT_TRUE(term.acceleration_valid);
+  EXPECT_GT(term.accel_ned.norm(), 0.0);
+}
+
+TEST(Kinematics, CrossingGeometryUsesEnvelopeSpeedNotJustCruise) {
+  // Target crosses north of the pad. Cruise-only PIP can miss; the 400–600 km/h
+  // sample must still find a collision-triangle intercept inside the fence.
+  InterceptBounds b;
+  b.fence_radius_m = 2000.0;
+  const Vec3 own{0.0, 0.0, -40.0};
+  const Vec3 tgt{900.0, 420.0, -40.0};
+  const Vec3 vt{-kmh_to_mps(350.0), kmh_to_mps(80.0), 0.0};
+  const auto lead = solve_lead_intercept(own, tgt, vt, b);
+  ASSERT_TRUE(lead.feasible) << lead.reason;
+  EXPECT_GE(lead.interceptor_speed_mps, kInterceptorVMinMps - 1.0);
+  EXPECT_LE(lead.interceptor_speed_mps, kInterceptorVMaxMps + 1.0);
+  EXPECT_LT(std::hypot(lead.intercept_ned.x(), lead.intercept_ned.y()), 2000.0);
+  EXPECT_NEAR((lead.intercept_ned - own).norm(), lead.interceptor_speed_mps * lead.t_go_s, 3.0);
+}
+
 TEST(Guidance, PnUsesLeadIntercept) {
   Ownship own;
   own.valid = true;

@@ -281,6 +281,12 @@ FusionFilter::UplinkApply FusionFilter::apply_uplink(const KinematicState& up, c
 }
 
 bool FusionFilter::apply_seeker_angles(const SeekerMeasurement& s, const Ownship& own) {
+  if (!std::isfinite(s.az_rad) || !std::isfinite(s.el_rad) || !std::isfinite(s.quality)) {
+    ++nis_fail_count_;
+    seeker_gated_ = true;
+    last_nis_seeker_ = 1e9;
+    return false;
+  }
   const Vec3 r = x_.p - own.state.p;
   if (r.norm() < 1.0) {
     return false;

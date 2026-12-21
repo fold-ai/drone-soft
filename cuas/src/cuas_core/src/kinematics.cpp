@@ -170,7 +170,19 @@ InterceptSolution solve_lead_intercept(const Vec3& interceptor_p, const Vec3& ta
   const double v_max = std::max(1.0, b.interceptor_v_max_mps);
   const double v_min = std::clamp(b.interceptor_v_min_mps, 1.0, v_max);
   const double v_cruise = std::clamp(b.interceptor_cruise_mps, v_min, v_max);
-  const double speeds[3] = {v_cruise, v_max, v_min};
+
+  // Prefer cruise, then max/min, then a dense sample of the 400–600 km/h
+  // envelope so crossing geometries that miss the three canonical speeds still
+  // produce a collision-triangle PIP.
+  constexpr int kExtra = 16;
+  double speeds[3 + kExtra];
+  speeds[0] = v_cruise;
+  speeds[1] = v_max;
+  speeds[2] = v_min;
+  for (int i = 0; i < kExtra; ++i) {
+    const double f = (static_cast<double>(i) + 0.5) / static_cast<double>(kExtra);
+    speeds[3 + i] = v_min + f * (v_max - v_min);
+  }
 
   InterceptSolution best_out;
   bool any = false;
