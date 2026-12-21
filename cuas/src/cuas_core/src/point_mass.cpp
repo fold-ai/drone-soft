@@ -6,7 +6,7 @@
 namespace cuas {
 
 void PointMass3Dof::step(double dt, const Vec3& v_cmd, const Vec3& a_ff, double tau_v,
-                         double v_max, double a_max, double yaw_cmd, double tau_yaw) {
+                         double v_max, double a_max, double yaw_cmd, double tau_yaw, double v_min) {
   const double tau = std::max(tau_v, 0.05);
   Vec3 a = (v_cmd - state.v) / tau + a_ff;
   const double an = a.norm();
@@ -17,6 +17,9 @@ void PointMass3Dof::step(double dt, const Vec3& v_cmd, const Vec3& a_ff, double 
   const double vn = state.v.norm();
   if (vn > v_max && vn > 1e-9) {
     state.v *= v_max / vn;
+  } else if (v_min > 0.0 && vn > 1.0 && vn < v_min) {
+    // Already moving (post-boost). Do not snap a stowed/rail-idle airframe to cruise.
+    state.v *= v_min / vn;
   }
   state.p += state.v * dt;
   state.a = a;

@@ -60,6 +60,11 @@ if(Eigen3_FOUND)
   target_include_directories(test_packed_track PRIVATE ${RADIO_INC})
   add_test(NAME packed_track COMMAND test_packed_track)
 
+  add_executable(test_flight_sil ${CORE_SRC}/test/test_flight_sil.cpp)
+  target_link_libraries(test_flight_sil PRIVATE cuas_core_host GTest::gtest GTest::gtest_main)
+  target_include_directories(test_flight_sil PRIVATE ${RADIO_INC})
+  add_test(NAME flight_sil COMMAND test_flight_sil)
+
   add_library(cuas_ground_ingest_host
     ${GROUND_SRC}/src/asterix.cpp
     ${GROUND_SRC}/src/json_plots.cpp
