@@ -72,6 +72,32 @@ class TestOperatorPanelAssets(unittest.TestCase):
         self.assertIn("id=\"btnFire\"", html)
 
 
+class TestOperatorPanelArgs(unittest.TestCase):
+    def test_parse_known_args_ignores_ros_args(self) -> None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("cuas_operator_panel", SCRIPT)
+        self.assertIsNotNone(spec)
+        self.assertIsNotNone(spec.loader)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        args = mod.parse_panel_args(
+            [
+                "--host",
+                "127.0.0.1",
+                "--port",
+                "18088",
+                "--static-only",
+                "--ros-args",
+                "-r",
+                "__node:=cuas_operator_panel",
+            ]
+        )
+        self.assertEqual(args.host, "127.0.0.1")
+        self.assertEqual(args.port, 18088)
+        self.assertTrue(args.static_only)
+
+
 class TestOperatorPanelHttp(unittest.TestCase):
     def test_static_server_designate_arm_abort(self) -> None:
         proc = subprocess.Popen(
@@ -113,6 +139,10 @@ class TestOperatorPanelHttp(unittest.TestCase):
             self.assertTrue(des["ok"])
             arm = post("/api/arm", {"track_id": 7})
             self.assertTrue(arm["ok"])
+            bird_fire = post("/api/fire", {"track_id": 7, "classification": "bird"})
+            self.assertFalse(bird_fire["ok"])
+            person_fire = post("/api/fire", {"track_id": 7, "classification": "person"})
+            self.assertFalse(person_fire["ok"])
             fire = post("/api/fire", {"track_id": 7})
             self.assertTrue(fire["ok"])
             self.assertTrue(fire.get("sil_intercept") or fire.get("intercept"))

@@ -79,6 +79,7 @@ class GroundTracker {
   TrackerConfig cfg_;
   std::unordered_map<uint64_t, Slot> slots_;
   uint64_t next_id_ = 1000;
+  bool in_batch_ = false;
 };
 
 }  // namespace cuas_ground

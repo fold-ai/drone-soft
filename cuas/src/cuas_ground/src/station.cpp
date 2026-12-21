@@ -191,6 +191,28 @@ void GroundStation::tick(double t_now) {
   last_tick_s_ = t_now;
   tracker_.tick(t_now);
   hitl_.tick(t_now);
+  for (auto& kv : tracks_) {
+    const auto* ft = tracker_.find(kv.first);
+    if (!ft) {
+      kv.second.plot.quality = cuas::TrackQuality::Lost;
+      kv.second.plot.age_since_plot_s =
+          static_cast<float>(std::max(0.0, t_now - kv.second.plot.t_valid_s));
+      continue;
+    }
+    kv.second.plot.state = ft->state;
+    kv.second.plot.covariance = ft->covariance;
+    kv.second.plot.quality = ft->quality;
+    kv.second.plot.age_since_plot_s = ft->age_since_plot_s;
+    kv.second.plot.class_hint = ft->classification;
+    kv.second.plot.t_valid_s = ft->t_valid_s;
+    if (!kv.second.operator_class_set) {
+      kv.second.operator_class = ft->classification;
+    }
+    if (kv.second.designated && designation_) {
+      designation_->last_state = ft->state;
+      designation_->covariance = ft->covariance;
+    }
+  }
 }
 
 std::optional<cuas::TrackUpdate> GroundStation::make_uplink(double t_now) {
@@ -231,6 +253,10 @@ StationSnapshot GroundStation::snapshot() const {
     s.designation_seq = designation_->designation_seq;
     s.engage_authorized = designation_->engage_authorized;
     s.operator_class = designation_->classification;
+    const auto* t = track(designation_->track_id);
+    if (t) {
+      s.operator_class = t->operator_class;
+    }
   }
   s.abort_latched = hitl_.state().abort_latched;
   s.inhibit_latched = hitl_.state().inhibit_latched;

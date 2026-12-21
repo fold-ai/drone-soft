@@ -218,6 +218,28 @@ cuas::InterceptSolution cop_lead_intercept(const GroundStation& st, const CopLiv
   return cuas::solve_lead_intercept(own_p, tgt->plot.state.p, tgt->plot.state.v, b);
 }
 
+static bool class_blocks_fire(cuas::Classification c, std::string* reason) {
+  if (c == cuas::Classification::Person) {
+    if (reason) {
+      *reason = "person: inhibit_people, no-fire";
+    }
+    return true;
+  }
+  if (c == cuas::Classification::Bird) {
+    if (reason) {
+      *reason = "bird = no-fire";
+    }
+    return true;
+  }
+  if (c != cuas::Classification::Uas) {
+    if (reason) {
+      *reason = "only drone class may fire";
+    }
+    return true;
+  }
+  return false;
+}
+
 FireDecision evaluate_fire(const GroundStation& st, const CopLive& live) {
   FireDecision d;
   const auto snap = st.snapshot();
@@ -237,16 +259,23 @@ FireDecision evaluate_fire(const GroundStation& st, const CopLive& live) {
     d.reason = "fire inhibited";
     return d;
   }
-  if (snap.inhibit_people || snap.operator_class == cuas::Classification::Person) {
+  const auto* tgt = st.track(snap.designated_track_id);
+  if (!tgt) {
+    d.reason = "designated track not on list";
+    return d;
+  }
+  if (class_blocks_fire(snap.operator_class, &d.reason) ||
+      class_blocks_fire(tgt->operator_class, &d.reason) ||
+      class_blocks_fire(tgt->plot.class_hint, &d.reason)) {
+    return d;
+  }
+  if (snap.inhibit_people) {
     d.reason = "person: inhibit_people, no-fire";
     return d;
   }
-  if (snap.operator_class == cuas::Classification::Bird) {
-    d.reason = "bird = no-fire";
-    return d;
-  }
-  if (snap.operator_class != cuas::Classification::Uas) {
-    d.reason = "only drone class may fire";
+  if (tgt->plot.quality == cuas::TrackQuality::Lost ||
+      tgt->plot.quality == cuas::TrackQuality::Coasting) {
+    d.reason = "do not fire on a coasting/lost track";
     return d;
   }
   if (!snap.engage_authorized) {
@@ -309,6 +338,7 @@ std::string encode_cop_json(const GroundStation& st, const CopLive& live) {
      << ",\"reason\":\"" << json_escape(live.canister_reason) << "\"}"
      << ",\"fire_ok\":" << (live.fire_ok && fire.accepted ? "true" : "false")
      << ",\"fire_blocked\":" << (fire.accepted ? "false" : "true")
+     << ",\"fire_reason\":\"" << json_escape(fire.reason) << "\""
      << ",\"effector_arm\":" << (live.effector_arm ? "true" : "false")
      << ",\"rtb_latched\":" << (snap.rtb_latched ? "true" : "false")
      << ",\"site\":{\"lat\":" << live.site_lat << ",\"lon\":" << live.site_lon << ",\"name\":\""

@@ -234,6 +234,62 @@ TEST(Tracker, OosmLatePlotWithinBufferIsApplied) {
   EXPECT_EQ(tr.find(42)->plot_seq, 1u);
 }
 
+TEST(Tracker, OosmLatePlotDoesNotYankCurrentEpoch) {
+  TrackerConfig cfg;
+  cfg.confirm_hits = 1;
+  cfg.enable_oosm = true;
+  cfg.oosm_horizon_s = 0.40;
+  GroundTracker tr(cfg);
+  RadarPlot p;
+  p.track_id = 42;
+  p.t_valid_s = 1.20;
+  p.p_ned = {80.0, 0.0, -18.0};
+  p.cartesian_valid = true;
+  p.v_ned = {-12.0, 0.0, 0.0};
+  p.velocity_valid = true;
+  p.classification = Classification::Uas;
+  p.sigma_m = 1.0;
+  p.plot_seq = 2;
+  tr.ingest_radar(p, 1.24);
+  const double x_now = tr.find(42)->state.p.x();
+
+  RadarPlot late = p;
+  late.t_valid_s = 0.90;
+  late.p_ned = {83.6, 0.0, -18.0};
+  late.v_ned = {-12.0, 0.0, 0.0};
+  late.plot_seq = 1;
+  tr.ingest_radar(late, 1.26);
+  EXPECT_EQ(tr.find(42)->plot_seq, 1u);
+  EXPECT_NEAR(tr.find(42)->t_valid_s, 1.20, 1e-9);
+  // Retrodict-update-predict: stay near the current epoch (~80), not the late plot as-now (~83.6).
+  EXPECT_NEAR(tr.find(42)->state.p.x(), x_now, 6.0);
+}
+
+TEST(Tracker, UniqueAssociationOnePlotPerTrack) {
+  TrackerConfig cfg;
+  cfg.confirm_hits = 1;
+  GroundTracker tr(cfg);
+  RadarPlot a;
+  a.t_valid_s = 1.0;
+  a.p_ned = {20.0, 0.0, -10.0};
+  a.cartesian_valid = true;
+  a.classification = Classification::Uas;
+  tr.ingest_radar(a, 1.02);
+  ASSERT_EQ(tr.tracks().size(), 1u);
+  RadarPlot b;
+  b.t_valid_s = 1.0;
+  b.p_ned = {21.0, 0.2, -10.0};
+  b.cartesian_valid = true;
+  b.classification = Classification::Uas;
+  RadarPlot c;
+  c.t_valid_s = 1.0;
+  c.p_ned = {80.0, 40.0, -12.0};
+  c.cartesian_valid = true;
+  c.classification = Classification::Uas;
+  tr.ingest_station_batch({station_from_radar(b), station_from_radar(c)}, 1.04);
+  EXPECT_EQ(tr.tracks().size(), 2u);
+}
+
 TEST(Tracker, OosmDisabledDropsOutOfSequence) {
   TrackerConfig cfg;
   cfg.confirm_hits = 1;

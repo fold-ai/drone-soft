@@ -64,6 +64,49 @@ TEST(FireGate, BirdAndPersonNeverFire) {
   EXPECT_FALSE(evaluate_fire(st, live).accepted);
 }
 
+TEST(FireGate, LiveRadarBirdNeverFire) {
+  GroundStation st;
+  seed(&st);
+  CopLive live;
+  live.seeker_locked = true;
+  live.seeker_track_id = 42;
+  ASSERT_TRUE(st.designate(42, Classification::Uas, true, 1.0).accepted);
+  st.set_deadman(true, 1.0);
+  st.tick(1.05);
+  ASSERT_TRUE(st.request_arm(42).accepted);
+  EXPECT_TRUE(evaluate_fire(st, live).accepted);
+
+  StationPlot bird = st.track(42)->plot;
+  bird.class_hint = Classification::Bird;
+  bird.t_valid_s = 1.20;
+  bird.state.p = {78.0, 2.0, -20.0};
+  st.ingest_plots({bird}, 1.22);
+  const auto d = evaluate_fire(st, live);
+  EXPECT_FALSE(d.accepted);
+  EXPECT_NE(d.reason.find("bird"), std::string::npos);
+}
+
+TEST(FireGate, CoastingTrackNeverFire) {
+  GroundStation st;
+  seed(&st);
+  CopLive live;
+  live.seeker_locked = true;
+  live.seeker_track_id = 42;
+  ASSERT_TRUE(st.designate(42, Classification::Uas, true, 1.0).accepted);
+  st.set_deadman(true, 1.0);
+  st.tick(1.05);
+  ASSERT_TRUE(st.request_arm(42).accepted);
+  st.set_deadman(true, 2.8);
+  st.tick(2.8);
+  ASSERT_NE(st.track(42), nullptr);
+  EXPECT_TRUE(st.track(42)->plot.quality == TrackQuality::Coasting ||
+              st.track(42)->plot.quality == TrackQuality::Lost);
+  const auto d = evaluate_fire(st, live);
+  EXPECT_FALSE(d.accepted);
+  EXPECT_TRUE(d.reason.find("coast") != std::string::npos ||
+              d.reason.find("lost") != std::string::npos);
+}
+
 TEST(CopApi, StatusJsonHasTracksOwnshipLegalBanner) {
   GroundStation st;
   seed(&st);
@@ -90,6 +133,7 @@ TEST(CopApi, StatusJsonHasTracksOwnshipLegalBanner) {
   EXPECT_NE(js.find("\"canister\":{\"phase\":\"STOWED\""), std::string::npos);
   EXPECT_NE(js.find("\"intercept_point\":"), std::string::npos);
   EXPECT_NE(js.find("\"feasible\":"), std::string::npos);
+  EXPECT_NE(js.find("\"fire_reason\":"), std::string::npos);
   EXPECT_NE(js.find("\"intercept\":{\"phase\":\"midcourse\""), std::string::npos);
   EXPECT_NE(js.find("\"guidance\":\"radar-pn\""), std::string::npos);
 }

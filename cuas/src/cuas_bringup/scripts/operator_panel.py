@@ -828,12 +828,16 @@ class RosBridge:
             cls = 4
         if class_name == "drone":
             cls = 1
+        if snap.get("abort_latched"):
+            return {"ok": False, "reason": "abort latched"}
         if not snap.get("designated"):
             return {"ok": False, "reason": "pre-launch TargetDesignation required"}
         if cls == 2:
             return {"ok": False, "reason": "bird no-fire; track kept"}
         if cls == 4:
             return {"ok": False, "reason": "person inhibit"}
+        if cls != 1:
+            return {"ok": False, "reason": "only drone class may fire"}
         if int(snap.get("mode") or 0) < 1 and not snap.get("arm_requested"):
             return {"ok": False, "reason": "arm required before fire"}
         if snap.get("inhibit_people") or snap.get("inhibit_ground"):
@@ -888,7 +892,15 @@ class RosBridge:
             return {"ok": True, "reason": "abort (mock)"}
         if path == "/api/fire":
             snap = STATE.snapshot()
-            cls = class_id(payload, int(snap.get("classification") or 1) if not isinstance(snap.get("classification"), str) else CLASS_FROM_NAME.get(str(snap.get("classification")), 1))
+            if snap.get("abort_latched"):
+                return {"ok": False, "reason": "abort latched"}
+            raw_cls = snap.get("classification")
+            default_cls = (
+                CLASS_FROM_NAME.get(str(raw_cls), 1)
+                if isinstance(raw_cls, str)
+                else int(raw_cls or 1)
+            )
+            cls = class_id(payload, default_cls)
             if cls in (2, 3, 4):
                 return {"ok": False, "reason": "class not engageable (bird/friendly/person)"}
             if int(snap.get("mode") or 0) < 2:
@@ -1004,12 +1016,17 @@ def serve(host: str, port: int) -> ThreadingHTTPServer:
     return httpd
 
 
-def main(argv: Optional[list[str]] = None) -> int:
+def parse_panel_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--host", default="0.0.0.0")
     p.add_argument("--port", type=int, default=8088)
     p.add_argument("--static-only", action="store_true", help="HTML + mock status, no ROS")
     args, _unknown = p.parse_known_args(argv)  # ignore --ros-args if launched as a Node
+    return args
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    args = parse_panel_args(argv)
 
     httpd = serve(args.host, args.port)
     print(f"operator panel http://127.0.0.1:{args.port}/  layout /foxglove_layout.json")

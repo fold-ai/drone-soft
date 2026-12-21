@@ -127,6 +127,17 @@ function mockStatus(t) {
             track_id: designated ? 42 : 0,
             guidance: locked ? "seeker-los" : armed ? "radar-pn" : "none",
         },
+        intercept_point: {
+            feasible: designated && !aborted,
+            n: n - 18,
+            e: 2.4,
+            d: -20,
+            t_go_s: designated ? Math.max(0.5, 5.2 - phase * 0.08) : 0,
+            interceptor_mps: 138.9,
+            target_mps: 12,
+            track_id: designated ? 42 : 0,
+            reason: aborted ? "abort" : designated ? "lead intercept" : "no track",
+        },
         tracks: [
             {
                 track_id: 42,
@@ -241,15 +252,25 @@ function statusLabel(s) {
     return s.replace(/_/g, " ");
 }
 function fireEnabled(st) {
+    const tgt = st.tracks.find((t) => t.track_id === st.track_id);
+    const live = tgt?.class ?? st.classification;
+    const radar = tgt?.radar_class ?? live;
+    if (live === "bird" || live === "person" || radar === "bird" || radar === "person") {
+        return false;
+    }
+    if (st.classification !== "drone" || selectedClass === "bird" || selectedClass === "person") {
+        return false;
+    }
     return (st.designated &&
         st.engage_authorized &&
         st.arm_requested &&
-        selectedClass === "drone" &&
         !st.abort_latched &&
         !st.inhibit_people &&
         !st.inhibit_ground &&
         !st.inhibit_latched &&
-        st.site_clear);
+        st.site_clear &&
+        st.deadman_ok !== false &&
+        st.fire_blocked !== true);
 }
 let selectedTrack = 42;
 let selectedClass = "drone";

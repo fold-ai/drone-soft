@@ -54,8 +54,11 @@ std::optional<cuas::TrackUpdate> plot_to_track(const RadarPlot& plot_in, double 
   if (plot.track_id == 0) {
     return std::nullopt;
   }
-  if (!resolve_position(&plot)) {
+  if (!resolve_position(&plot) || !cuas::is_finite(plot.p_ned)) {
     return std::nullopt;
+  }
+  if (plot.velocity_valid && !cuas::is_finite(plot.v_ned)) {
+    plot.velocity_valid = false;
   }
   plot.t_receive_s = t_receive_s;
   const double age = t_receive_s - plot.t_valid_s;
